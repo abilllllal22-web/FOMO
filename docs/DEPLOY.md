@@ -6,7 +6,7 @@
 2. Зайдите на vercel.com → **Add New… → Project**.
 3. Выберите репозиторий `bir-kun` → **Import**.
 4. Framework Preset: **Other**. Build Command и Output Directory оставьте пустыми.
-5. Нажмите **Deploy**. Через минуту появится адрес вида `https://bir-kun.vercel.app`.
+5. Нажмите **Deploy**. Через минуту сайт будет доступен. Наш адрес: https://bir-kun.vercel.app
 6. Дальше каждый `git push` в ветку `main` обновляет сайт автоматически.
 
 ## После деплоя
