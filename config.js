@@ -7,8 +7,16 @@ export const CONFIG = {
   supabaseUrl: 'https://tthkbnijfivtzicupqmm.supabase.co',
   supabaseKey: 'sb_publishable_nsx3ONPk0fjAynzzCakj2Q_JfoHqYxM',
 
-  city: { kk: 'Сәтбаев', ru: 'Сатпаев' },
-  region: { kk: 'Ұлытау облысы', ru: 'область Ұлытау' },
+  // Города и районы области Ұлытау (3 города + 2 района, данные акимата области).
+  // id используется в базе (orgs.city). Новый город = новая строка здесь.
+  defaultCity: 'satpayev',
+  cities: [
+    { id: 'satpayev', kk: 'Сәтбаев', ru: 'Сатпаев', region_kk: 'Ұлытау облысы', region_ru: 'область Ұлытау' },
+    { id: 'jezkazgan', kk: 'Жезқазған', ru: 'Жезказган', region_kk: 'облыс орталығы', region_ru: 'центр области' },
+    { id: 'karazhal', kk: 'Қаражал', ru: 'Каражал', region_kk: 'Ұлытау облысы', region_ru: 'область Ұлытау' },
+    { id: 'ulytau', kk: 'Ұлытау ауданы', ru: 'Улытауский район', region_kk: 'Ұлытау ауылы', region_ru: 'село Улытау' },
+    { id: 'zhanaarka', kk: 'Жаңаарқа ауданы', ru: 'Жанааркинский район', region_kk: 'Атасу кенті', region_ru: 'посёлок Атасу' }
+  ],
 
   coordinator: {
     name_kk: 'Жастар орталығының үйлестірушісі',

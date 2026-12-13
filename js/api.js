@@ -5,7 +5,7 @@
 import { CONFIG } from '../config.js';
 
 const TIMEOUT_MS = 15000; // дольше 15 секунд не ждём — никаких «вечных спиннеров»
-const ORG_COLUMNS = 'id,interest,tag_with,tag_how,tag_where,name_kk,name_ru,worker_kk,worker_ru,path_kk,path_ru,' +
+const ORG_COLUMNS = 'id,interest,city,tag_with,tag_how,tag_where,name_kk,name_ru,worker_kk,worker_ru,path_kk,path_ru,' +
   'salary_min,salary_max,task_kk,task_ru,task_type,duration_min,voice_intro_path,voice_consent,is_demo,created_at';
 
 // Ошибка с понятным кодом: network, timeout, personal_data, too_many, not_found, server…

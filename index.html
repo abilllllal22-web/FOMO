@@ -12,16 +12,24 @@
 <link rel="manifest" href="/manifest.json">
 <link rel="stylesheet" href="/css/style.css">
 <link rel="modulepreload" href="/js/i18n.js">
+<script>
+  /* Тема до отрисовки страницы, чтобы не было вспышки светлого фона. */
+  try {
+    var theme = JSON.parse(localStorage.getItem('bk_theme') || '"auto"');
+    if (theme !== 'light' && theme !== 'dark') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+  } catch (e) {}
+</script>
 <script type="module" src="/js/app.js"></script>
 </head>
 <body>
 <a class="skip" href="#main" data-i18n="common.skip">К содержанию</a>
 <header class="top">
   <div class="top-inner">
-    <a class="brand" href="#/list"><img src="/icons/logo.svg" alt="" width="32" height="32"><span>Bir Kun <span class="brand-city" id="city"></span></span></a>
+    <a class="brand" href="#/home"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="22" cy="22" r="10" fill="#B5562C"/><path d="M6 56V48H20V40H34V32H48V24H58V56Z" fill="currentColor"/></svg><span>Bir Kun <span class="brand-city" id="city"></span></span></a>
     <div class="top-actions">
       <button class="btn btn-quiet btn-sm icon-btn" id="lang-switch" type="button"><svg class="icon icon-sm" aria-hidden="true"><use href="/icons/sprite.svg#lang"/></svg><span>Қаз</span></button>
-      <a class="btn btn-quiet btn-sm icon-btn" href="#/my"><svg class="icon icon-sm" aria-hidden="true"><use href="/icons/sprite.svg#person"/></svg><span data-i18n="nav.my">Мои пробы</span></a>
+      <button class="btn btn-quiet btn-sm icon-btn" id="theme-switch" type="button"></button>
     </div>
   </div>
 </header>
@@ -29,13 +37,13 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <footer class="foot">
   <nav>
-    <a href="#/list" data-i18n="nav.orgs">Организации</a>
-    <a href="#/my" data-i18n="nav.my">Мои пробы</a>
     <a href="#/privacy" data-i18n="nav.privacy">Данные</a>
     <a href="#/team" data-i18n="nav.team">Команда</a>
+    <a href="/coordinator.html" data-i18n="nav.coordinator">Для координаторов</a>
   </nav>
   <p data-i18n="foot.note">Без регистрации. Без имени и телефона.</p>
 </footer>
+<nav class="tabbar" aria-label="Разделы" data-i18n-aria="tab.label"><div class="tabbar-inner"><a href="#/home" data-tab="home"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#home"/></svg><span data-i18n="tab.home">Главная</span></a><a href="#/search" data-tab="search"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#search"/></svg><span data-i18n="tab.search">Поиск</span></a><a href="#/saved" data-tab="saved"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#bookmark"/></svg><span data-i18n="tab.saved">Избранное</span></a><a href="#/my" data-tab="my"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#ladder"/></svg><span data-i18n="tab.my">Пробы</span></a><a href="#/profile" data-tab="profile"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#person"/></svg><span data-i18n="tab.profile">Профиль</span></a></div></nav>
 <noscript>Bir Kun работает с включённым JavaScript.</noscript>
 </body>
 </html>

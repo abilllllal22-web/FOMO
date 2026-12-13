@@ -385,3 +385,76 @@ select cron.schedule('bir-kun-purge', '0 3 * * *', 'select public.purge_old_subm
 --      insert into public.coordinators(user_id)
 --      select id from auth.users where email = 'почта@координатора';
 -- ---------------------------------------------------------------------
+
+-- =====================================================================
+-- ВЕРСИЯ 2: 12 сфер, города, необязательные аккаунты по почте.
+-- =====================================================================
+
+-- 12 сфер вместо 5 (горное дело и энергетика — основа экономики области Ұлытау).
+alter table public.orgs drop constraint if exists orgs_interest_check;
+alter table public.orgs add constraint orgs_interest_check check (interest in
+  ('medicine','mining','tech','energy','construction','transport','education','it','service','agro','creative','public'));
+
+-- Город организации: id из config.js (satpayev, jezkazgan, karazhal, ulytau, zhanaarka).
+alter table public.orgs add column if not exists city text not null default 'satpayev' check (city ~ '^[a-z_-]{2,30}$');
+grant select (city) on public.orgs to anon;
+create index if not exists orgs_city_idx on public.orgs(city);
+
+-- Аккаунты НЕОБЯЗАТЕЛЬНЫ. Email хранится только в auth.users (Supabase Auth).
+-- Здесь — настройки и прогресс, чтобы они открывались на любом устройстве.
+-- token — секретный токен ответов школьника: так ответы «привязаны» к аккаунту
+-- без изменения функций submit_answer / my_submissions.
+create table if not exists public.accounts (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  token text check (token ~ '^[0-9a-f]{32}$'),
+  nick text check (char_length(nick) <= 40),
+  age_group text check (age_group in ('14-15','16-17')),
+  lang text check (lang in ('kk','ru')),
+  city text check (char_length(city) <= 30),
+  theme text check (theme in ('light','dark','auto')),
+  interest text check (char_length(interest) <= 20),
+  profile jsonb not null default '{}'::jsonb,
+  favorites jsonb not null default '[]'::jsonb,
+  listened jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.accounts enable row level security;
+revoke all on public.accounts from anon;
+drop policy if exists accounts_own on public.accounts;
+-- Каждый видит и меняет ТОЛЬКО свою строку.
+create policy accounts_own on public.accounts for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Перенести ответы со старого токена телефона на токен аккаунта (при первом входе).
+-- Разрешено, только если p_to_token — токен именно твоего аккаунта.
+create or replace function public.merge_tokens(p_from_token text, p_to_token text)
+returns integer language plpgsql security definer set search_path = public as $$
+declare v_count integer;
+begin
+  if auth.uid() is null then raise exception 'not_authenticated'; end if;
+  if not exists (select 1 from accounts where user_id = auth.uid() and token = p_to_token) then
+    raise exception 'not_found';
+  end if;
+  update submissions set token_hash = public.token_hash(p_to_token)
+  where token_hash = public.token_hash(p_from_token);
+  get diagnostics v_count = row_count;
+  return v_count;
+end $$;
+
+-- Удалить аккаунт полностью: ответы, настройки и сам вход.
+create or replace function public.delete_my_account()
+returns void language plpgsql security definer set search_path = public as $$
+declare v_token text;
+begin
+  if auth.uid() is null then raise exception 'not_authenticated'; end if;
+  select token into v_token from accounts where user_id = auth.uid();
+  if v_token is not null then
+    delete from submissions where token_hash = public.token_hash(v_token);
+  end if;
+  delete from auth.users where id = auth.uid();
+end $$;
+
+revoke execute on function public.merge_tokens(text, text) from public, anon;
+revoke execute on function public.delete_my_account() from public, anon;
+grant execute on function public.merge_tokens(text, text) to authenticated;
+grant execute on function public.delete_my_account() to authenticated;

@@ -13,7 +13,7 @@ import { computeFunnel, countReflections, averageFeedbackHours, toCsv, filterSin
 const db = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 const AUDIO_TYPES = { ogg: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', mp3: 'audio/mpeg', aac: 'audio/aac', wav: 'audio/wav' };
-const INTERESTS = ['medicine', 'tech', 'education', 'it', 'service'];
+const INTERESTS = ['medicine', 'mining', 'tech', 'energy', 'construction', 'transport', 'education', 'it', 'service', 'agro', 'creative', 'public'];
 
 let orgs = [];
 let subs = [];
@@ -27,6 +27,19 @@ const main = () => document.getElementById('main');
 function showError(error) {
   console.warn(error);
   toast(t('c.error') + (error && error.message ? ': ' + error.message : ''));
+}
+
+function cityName(id) {
+  const city = CONFIG.cities.find((item) => item.id === id);
+  return city ? city[getLang()] : id;
+}
+
+// Тема берётся из настроек сайта (светлая / тёмная / как в системе).
+function applyTheme() {
+  let mode = 'auto';
+  try { mode = JSON.parse(localStorage.getItem('bk_theme')) || 'auto'; } catch (error) { mode = 'auto'; }
+  if (mode !== 'light' && mode !== 'dark') mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.dataset.theme = mode;
 }
 
 function orgName(orgId) {
@@ -168,7 +181,7 @@ function answerCard(sub) {
       el('h3', {}, orgName(sub.org_id)),
       el('span', { class: 'badge ' + (sub.status === 'feedback_ready' ? 'badge-ok' : 'badge-wait') }, t('status.' + sub.status))),
     late ? el('p', { class: 'badge badge-late', style: 'margin:6px 0' }, icon('clock', null, 'icon-sm'), t('c.overdue')) : null,
-    el('p', { class: 'small muted' }, sub.nick + ' · ' + sub.age_group + ' · ' + sub.lang.toUpperCase() + ' · ' + formatDate(sub.created_at)),
+    el('p', { class: 'small muted' }, (org ? cityName(org.city) + ' · ' : '') + sub.nick + ' · ' + sub.age_group + ' · ' + sub.lang.toUpperCase() + ' · ' + formatDate(sub.created_at)),
     sub.question ? el('p', { class: 'small' }, el('strong', {}, t('c.fwd.question') + ': '), sub.question) : null,
     el('p', { class: 'answer-text' }, sub.answer),
     el('div', { class: 'row' },
@@ -258,7 +271,7 @@ function renderOrgs(container) {
         el('span', { class: 'row' },
           org.is_demo ? el('span', { class: 'badge badge-demo' }, t('common.demo')) : null,
           el('span', { class: 'badge ' + (org.is_active ? 'badge-ok' : 'badge-wait') }, org.is_active ? t('c.active') : t('c.hidden')))),
-      el('p', { class: 'small muted' }, t('interest.' + org.interest) + ' · ' + t('tag.' + org.tag_with) + ' · ' + t('tag.' + org.tag_how) + ' · ' + t('tag.' + org.tag_where)),
+      el('p', { class: 'small muted' }, cityName(org.city) + ' · ' + t('interest.' + org.interest) + ' · ' + t('tag.' + org.tag_with) + ' · ' + t('tag.' + org.tag_how) + ' · ' + t('tag.' + org.tag_where)),
       el('div', { class: 'row' },
         el('button', { class: 'btn btn-quiet btn-sm', onclick: () => renderOrgForm(container, org) }, icon('edit', null, 'icon-sm'), t('c.edit')),
         el('button', { class: 'btn btn-quiet btn-sm', onclick: async () => {
@@ -283,9 +296,10 @@ function selectInput(options, value, labelPrefix) {
 }
 
 function renderOrgForm(container, org) {
-  const data = org || { interest: 'medicine', tag_with: 'people', tag_how: 'hands', tag_where: 'inside', task_type: 'questions', duration_min: 90, is_active: true };
+  const data = org || { city: CONFIG.defaultCity, interest: 'medicine', tag_with: 'people', tag_how: 'hands', tag_where: 'inside', task_type: 'questions', duration_min: 90, is_active: true };
   const inputs = {
     interest: selectInput(INTERESTS, data.interest, 'interest.'),
+    city: el('select', {}, ...CONFIG.cities.map((city) => el('option', { value: city.id, selected: city.id === data.city }, city[getLang()]))),
     tag_with: selectInput(['people', 'tech', 'info'], data.tag_with, 'tag.'),
     tag_how: selectInput(['hands', 'head'], data.tag_how, 'tag.'),
     tag_where: selectInput(['inside', 'outside'], data.tag_where, 'tag.'),
@@ -340,7 +354,7 @@ function renderOrgForm(container, org) {
 
   container.replaceChildren(el('form', { class: 'card', onsubmit: onSubmit },
     el('h2', { style: 'margin-top:0' }, org ? t('c.org_edit') : t('c.org_add')),
-    field('o-interest', t('c.f.interest'), inputs.interest),
+    el('div', { class: 'grid2' }, field('o-city', t('c.f.city'), inputs.city), field('o-interest', t('c.f.interest'), inputs.interest)),
     el('div', { class: 'grid2' }, field('o-with', t('c.f.with'), inputs.tag_with), field('o-how', t('c.f.how'), inputs.tag_how)),
     field('o-where', t('c.f.where'), inputs.tag_where),
     field('o-name-ru', t('c.f.name') + ' (RU) *', inputs.name_ru),
@@ -417,6 +431,7 @@ async function renderFunnel(container) {
 
 // ---------- Запуск ----------
 async function start() {
+  applyTheme();
   let lang = 'ru';
   try { lang = JSON.parse(localStorage.getItem('bk_lang')) || 'ru'; } catch (error) { lang = 'ru'; }
   await loadLang(lang);

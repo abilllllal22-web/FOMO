@@ -2,10 +2,11 @@
 // Список организаций и «Мои пробы» кэшируются отдельно в localStorage (см. js/api.js).
 // При изменении файлов сайта увеличьте номер версии — старый кэш удалится.
 
-const VERSION = 'bk-v1';
+const VERSION = 'bk-v2';
 const SHELL = [
   '/', '/index.html', '/css/style.css', '/config.js', '/manifest.json',
   '/js/app.js', '/js/api.js', '/js/i18n.js', '/js/ui.js', '/js/passport-draw.js',
+  '/js/store.js', '/js/auth.js', '/js/account-ui.js', '/js/logic/search.js', '/js/logic/account.js',
   '/js/logic/nick.js', '/js/logic/token.js', '/js/logic/pii.js', '/js/logic/ladder.js',
   '/js/logic/recommend.js', '/js/logic/money.js', '/js/logic/passport.js',
   '/i18n/kk.json', '/i18n/ru.json',

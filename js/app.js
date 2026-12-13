@@ -1,37 +1,26 @@
 // Bir Kun — экраны школьника. Одностраничный сайт на hash-роутинге:
-// #/lang, #/age, #/interest, #/list, #/org/:id, #/task/:id, #/my, #/team, #/privacy.
+// #/home, #/search, #/saved, #/my, #/profile, #/org/:id, #/task/:id, #/city, #/lang, #/age,
+// #/login, #/signup, #/forgot, #/newpass, #/team, #/privacy.
 
 import { CONFIG } from '../config.js';
 import { loadLang, t, getLang, pick } from './i18n.js';
 import { el, icon, ladderView, audioPlayer, notice, toast, formatDate, copyText, initials } from './ui.js';
 import * as api from './api.js';
 import { generateNick } from './logic/nick.js';
-import { generateToken, isValidToken, formatRecoveryCode, parseRecoveryCode } from './logic/token.js';
+import { generateToken, isValidToken } from './logic/token.js';
 import { findPersonalData } from './logic/pii.js';
 import { getLadderState, pickSubmission } from './logic/ladder.js';
 import { emptyProfile, updateProfile, recommend, hasRatings } from './logic/recommend.js';
 import { formatSalary, formatNumber, buildContextLine, compareStayLeave } from './logic/money.js';
+import { searchOrgs } from './logic/search.js';
+import { getItem, setItem, removeItem } from './store.js';
+import * as auth from './auth.js';
+import { setupAccount, applyTheme, currentThemeMode, syncAccount, renderProfile, renderLogin, renderSignup, renderForgot, renderNewPassword } from './account-ui.js';
 
-const INTERESTS = ['medicine', 'tech', 'education', 'it', 'service'];
+// 12 сфер: от горного дела и энергетики (основа экономики области Ұлытау) до IT и творчества.
+const INTERESTS = ['medicine', 'mining', 'tech', 'energy', 'construction', 'transport', 'education', 'it', 'service', 'agro', 'creative', 'public'];
 const REFLECTIONS = ['more', 'not_mine', 'study_here', 'leave_maybe_return', 'unsure'];
 const TAG_ICONS = { people: 'a-people', tech: 'a-tech', info: 'a-info', hands: 'a-hands', head: 'a-head', inside: 'a-inside', outside: 'a-outside' };
-
-// ---------- Хранилище на телефоне (localStorage) ----------
-// Здесь лежит всё «личное» школьника: ник, токен, профиль весов. На сервер уходит только ник и ответ.
-function getItem(key, fallback) {
-  try {
-    const value = localStorage.getItem(key);
-    return value === null ? fallback : JSON.parse(value);
-  } catch (error) {
-    return fallback;
-  }
-}
-function setItem(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* нет места — не критично */ }
-}
-function removeItem(key) {
-  try { localStorage.removeItem(key); } catch (error) { /* ничего */ }
-}
 
 // Данные текущей сессии.
 let orgs = null;
@@ -48,8 +37,49 @@ function ensureIdentity() {
   return { nick: getItem('bk_nick'), token: getItem('bk_token') };
 }
 
+// Текущий город (объект из CONFIG.cities).
+function currentCity() {
+  const id = getItem('bk_city', CONFIG.defaultCity);
+  return CONFIG.cities.find((city) => city.id === id) || CONFIG.cities[0];
+}
+
+function cityName(id) {
+  const city = CONFIG.cities.find((item) => item.id === id);
+  return city ? city[getLang()] : '';
+}
+
+// Избранное: список id организаций.
+function isFavorite(id) {
+  return getItem('bk_favorites', []).includes(id);
+}
+
+function toggleFavorite(id) {
+  const list = getItem('bk_favorites', []);
+  const index = list.indexOf(id);
+  if (index >= 0) list.splice(index, 1);
+  else list.push(id);
+  setItem('bk_favorites', list);
+  toast(index >= 0 ? t('fav.removed') : t('fav.added'));
+  return index < 0;
+}
+
+function favButton(org) {
+  const button = el('button', {
+    class: 'fav-btn', type: 'button', 'aria-pressed': isFavorite(org.id) ? 'true' : 'false', 'aria-label': t('fav.toggle'),
+    onclick: (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      button.setAttribute('aria-pressed', toggleFavorite(org.id) ? 'true' : 'false');
+    }
+  }, icon('bookmark'));
+  return button;
+}
+
+// Профиль весов для подбора. Если в памяти что-то неполное (например, пустой {} из аккаунта) — начинаем с нуля.
 function getProfile() {
-  return getItem('bk_profile', emptyProfile());
+  const profile = getItem('bk_profile', null);
+  if (!profile || !profile.weights || !profile.rated) return emptyProfile();
+  return profile;
 }
 
 // Событие воронки — не чаще одного раза за сессию (чтобы перерисовка не накручивала цифры).
@@ -124,7 +154,7 @@ function renderLang() {
     await loadLang(lang);
     ensureIdentity();
     updateHeader();
-    location.hash = '#/age';
+    location.hash = '#/city';
   };
   const steps = el('ol', { class: 'facts' });
   for (const step of ['listen', 'try', 'feedback', 'visit']) {
@@ -133,7 +163,7 @@ function renderLang() {
   return el('section', {},
     el('img', { src: '/icons/logo.svg', alt: '', width: 64, height: 64 }),
     el('h1', {}, t('welcome.title')),
-    el('p', {}, t('welcome.text', { city: CONFIG.city[getLang()] })),
+    el('p', {}, t('welcome.text', { city: t('welcome.region') })),
     steps,
     el('p', { class: 'muted small' }, t('welcome.no_pressure')),
     el('h2', {}, t('lang.choose')),
@@ -149,7 +179,7 @@ function renderAge() {
   const { nick } = ensureIdentity();
   const choose = (group) => {
     setItem('bk_age', group);
-    location.hash = '#/interest';
+    location.hash = '#/home';
   };
   return el('section', {},
     el('div', { class: 'card' },
@@ -164,25 +194,24 @@ function renderAge() {
   );
 }
 
-// ---------- Экран: интерес ----------
-function renderInterest() {
-  const current = getItem('bk_interest', null);
+// ---------- Экран: выбор города ----------
+function renderCity() {
+  const current = getItem('bk_city', null);
   const tiles = el('div', { class: 'tiles' });
-  for (const interest of INTERESTS) {
+  for (const city of CONFIG.cities) {
+    const count = (orgs || []).filter((org) => org.city === city.id).length;
     tiles.append(el('button', {
-      class: 'tile',
-      'aria-current': current === interest ? 'true' : null,
+      class: 'tile', 'aria-current': current === city.id ? 'true' : null,
       onclick: () => {
-        setItem('bk_interest', interest);
-        api.logEvent('chose_interest');
-        location.hash = '#/list';
+        setItem('bk_city', city.id);
+        updateHeader();
+        location.hash = getItem('bk_age', null) ? '#/home' : '#/age';
       }
-    }, icon('i-' + interest), t('interest.' + interest)));
+    }, icon('pin'), city[getLang()], el('span', { class: 'small muted', style: 'font-weight:400' }, city['region_' + getLang()] + (orgs ? ' · ' + t('city.count', { n: count }) : ''))));
   }
-  return el('section', {}, el('h1', {}, t('interest.title')), el('p', { class: 'muted' }, t('interest.hint')), tiles);
+  return el('section', {}, el('h1', {}, t('city.title')), el('p', { class: 'muted' }, t('city.hint')), tiles);
 }
 
-// ---------- Экран: список организаций ----------
 function reasonText(reason) {
   if (reason.type === 'liked') return t('reason.liked', { tag: t('tagw.' + reason.tag) });
   if (reason.type === 'opposite') return t('reason.opposite', { tag: t('tagw.' + reason.tag) });
@@ -190,46 +219,180 @@ function reasonText(reason) {
   return t('reason.new');
 }
 
+// Карточка организации в списках. Вся карточка кликабельна (ссылка растянута на карточку).
 function orgCard(org, reason) {
   const salary = formatSalary(org.salary_min, org.salary_max);
-  return el('a', { class: 'card', href: '#/org/' + org.id },
-    el('div', { class: 'card-head' }, el('h3', {}, localized(org, 'name')), demoBadge(org)),
-    el('p', { class: 'small muted' }, localized(org, 'worker')),
-    salary ? el('p', { class: 'small' }, t('salary.from_worker'), ' ', el('strong', {}, salary)) : null,
-    reason ? el('p', { class: 'small row', style: 'color: var(--copper-text)' }, icon('ladder', null, 'icon-sm'), reasonText(reason)) : null,
+  return el('article', { class: 'card linked' },
+    el('div', { class: 'card-head' },
+      el('h3', {}, el('a', { href: '#/org/' + org.id }, localized(org, 'name'))),
+      el('span', { class: 'row', style: 'flex-wrap:nowrap' }, demoBadge(org), favButton(org))),
+    el('p', { class: 'card-meta' },
+      el('span', {}, icon('i-' + org.interest), t('interest.' + org.interest)),
+      el('span', {}, icon('pin'), cityName(org.city)),
+      el('span', {}, icon('clock'), t('task.duration', { min: org.duration_min })),
+      org.voice_intro_path && org.voice_consent ? el('span', {}, icon('s-listen'), t('search.voice')) : null),
+    el('p', { class: 'small muted', style: 'margin:0' }, localized(org, 'worker')),
+    salary ? el('p', { class: 'small', style: 'margin:4px 0 0' }, t('salary.from_worker'), ' ', el('strong', {}, salary)) : null,
+    reason ? el('p', { class: 'small row', style: 'color: var(--copper-text);margin:6px 0 0' }, icon('ladder', null, 'icon-sm'), reasonText(reason)) : null,
     ladderView(ladderStateFor(org), true)
   );
 }
 
-async function renderList() {
+// ---------- Экран: главная ----------
+async function renderHome() {
   await ensureOrgs();
   await ensureMy(false);
-  const interest = getItem('bk_interest', null);
-  if (!interest) { location.hash = '#/interest'; return el('div'); }
+  const lang = getLang();
+  const city = currentCity();
+  const inCity = orgs.filter((org) => org.city === city.id);
   const profile = getProfile();
-  const section = el('section', {},
-    el('h1', {}, t('list.title', { interest: t('interest.' + interest) })),
-    el('p', { class: 'row' }, icon('i-' + interest), el('a', { href: '#/interest' }, t('list.change_interest')))
-  );
+
+  const query = el('input', { type: 'search', id: 'home-q', placeholder: t('search.placeholder'), 'aria-label': t('search.placeholder'), enterkeyhint: 'search' });
+  const hero = el('div', { class: 'hero' },
+    el('a', { class: 'city-chip', href: '#/city' }, icon('pin', null, 'icon-sm'), city[lang], icon('next', null, 'icon-sm')),
+    el('h1', { style: 'margin-top:12px' }, t('home.title')),
+    el('p', { class: 'muted', style: 'margin:0' }, t('home.subtitle')),
+    el('form', { class: 'search-box', role: 'search', onsubmit: (event) => {
+      event.preventDefault();
+      location.hash = '#/search?q=' + encodeURIComponent(query.value.trim());
+    } }, query, el('button', { class: 'btn', type: 'submit', 'aria-label': t('search.button') }, icon('search'))));
+
+  const section = el('section', {}, hero);
   if (orgsOffline) section.append(notice('offline', t('net.cached')));
 
-  // «Тебе может подойти» — появляется после первой оценки.
-  section.append(el('h2', {}, t('rec.title')));
+  // «Продолжить»: напоминание о готовом отзыве или ожидании.
+  const ready = mySubs.filter((sub) => sub.status === 'feedback_ready' && !sub.rating).length;
+  const waiting = mySubs.filter((sub) => sub.status !== 'feedback_ready').length;
+  if (ready > 0) section.append(el('a', { class: 'card', href: '#/my', style: 'border-color:var(--copper)' }, el('p', { class: 'row', style: 'margin:0;font-weight:700' }, icon('s-feedback'), t('home.feedback_ready', { n: ready }))));
+  else if (waiting > 0) section.append(el('a', { class: 'card', href: '#/my' }, el('p', { class: 'row', style: 'margin:0' }, icon('clock'), t('home.waiting', { n: waiting }))));
+
+  const voices = inCity.filter((org) => org.voice_intro_path && org.voice_consent).length;
+  const spheresInCity = new Set(inCity.map((org) => org.interest)).size;
+  section.append(el('div', { class: 'stats' },
+    el('div', { class: 'stat' }, el('strong', {}, String(inCity.length)), t('home.stat_orgs')),
+    el('div', { class: 'stat' }, el('strong', {}, String(spheresInCity)), t('home.stat_spheres')),
+    el('div', { class: 'stat' }, el('strong', {}, String(voices)), t('home.stat_voices'))));
+
+  section.append(el('div', { class: 'section-head' }, el('h2', {}, t('home.spheres')), el('a', { href: '#/search' }, t('home.all'))));
+  const spheres = el('div', { class: 'spheres' });
+  for (const interest of INTERESTS) {
+    spheres.append(el('a', { class: 'sphere', href: '#/search?sphere=' + interest, onclick: () => { setItem('bk_interest', interest); api.logEvent('chose_interest'); } },
+      icon('i-' + interest), t('interest.' + interest)));
+  }
+  section.append(spheres);
+
   if (hasRatings(profile)) {
-    for (const item of recommend(profile, untriedOrgs(), interest, 3)) section.append(orgCard(item.org, item.reason));
+    section.append(el('div', { class: 'section-head' }, el('h2', {}, t('rec.title'))));
+    for (const item of recommend(profile, untriedOrgs(), getItem('bk_interest', null), 3)) section.append(orgCard(item.org, item.reason));
   } else {
-    section.append(el('p', { class: 'muted' }, t('rec.empty')));
+    section.append(el('div', { class: 'section-head' }, el('h2', {}, t('home.popular', { city: city[lang] })), el('a', { href: '#/search?city=' + city.id }, t('home.all'))));
+    const popular = inCity.slice().sort((a, b) => Number(Boolean(b.voice_intro_path)) - Number(Boolean(a.voice_intro_path))).slice(0, 3);
+    if (popular.length === 0) section.append(el('p', { class: 'muted' }, t('home.empty_city')));
+    for (const org of popular) section.append(orgCard(org, null));
+    section.append(el('p', { class: 'small muted' }, t('rec.empty')));
   }
 
-  const matching = orgs.filter((org) => org.interest === interest);
-  const others = orgs.filter((org) => org.interest !== interest);
-  section.append(el('h2', {}, t('list.by_interest')));
-  if (matching.length === 0) section.append(el('p', { class: 'muted' }, t('list.none')));
-  for (const org of matching) section.append(orgCard(org, null));
-  if (others.length > 0) {
-    section.append(el('h2', {}, t('list.others')));
-    for (const org of others) section.append(orgCard(org, null));
+  const steps = el('ol', { class: 'facts' });
+  for (const step of ['listen', 'try', 'feedback', 'visit']) {
+    steps.append(el('li', {}, icon('s-' + step), el('span', {}, el('strong', {}, t('step.' + step)), ' — ', t('welcome.' + step))));
   }
+  section.append(el('div', { class: 'card' }, el('h2', { style: 'margin-top:0' }, t('home.how')), steps, el('p', { class: 'small muted', style: 'margin:0' }, t('welcome.no_pressure'))));
+
+  if (!auth.currentUser()) {
+    section.append(el('div', { class: 'card' },
+      el('h2', { class: 'row', style: 'margin-top:0' }, icon('mail'), t('home.account_title')),
+      el('p', { class: 'small' }, t('acc.why')),
+      el('div', { class: 'row' }, el('a', { class: 'btn', href: '#/signup' }, t('acc.sign_up')), el('a', { class: 'btn btn-ghost', href: '#/login' }, t('acc.sign_in')))));
+  }
+  return section;
+}
+
+// ---------- Экран: поиск ----------
+async function renderSearch(params) {
+  await ensureOrgs();
+  await ensureMy(false);
+  const lang = getLang();
+  const filters = {
+    query: params.get('q') || '',
+    interest: params.get('sphere') || '',
+    city: params.has('city') ? params.get('city') : currentCity().id,
+    taskType: params.get('type') || '',
+    tag: params.get('tag') || '',
+    withVoice: params.get('voice') === '1'
+  };
+  if (filters.city === 'all') filters.city = '';
+
+  const input = el('input', { type: 'search', id: 'search-q', value: filters.query, placeholder: t('search.placeholder'), 'aria-label': t('search.placeholder'), enterkeyhint: 'search' });
+  const chipsBox = el('div', {});
+  const results = el('div', { 'aria-live': 'polite' });
+
+  // Ряд кнопок-фильтров. options: [[значение, подпись]].
+  const chipRow = (label, options, current, onPick) => {
+    const row = el('div', { class: 'filters', role: 'group', 'aria-label': label });
+    for (const [value, text] of options) {
+      row.append(el('button', { class: 'chip-btn', type: 'button', 'aria-pressed': value === current ? 'true' : 'false', onclick: () => { onPick(value); update(); } }, text));
+    }
+    return row;
+  };
+
+  // Адрес страницы повторяет фильтры — ссылкой на поиск можно поделиться.
+  function saveUrl() {
+    const query = new URLSearchParams();
+    if (filters.query) query.set('q', filters.query);
+    if (filters.interest) query.set('sphere', filters.interest);
+    query.set('city', filters.city || 'all');
+    if (filters.taskType) query.set('type', filters.taskType);
+    if (filters.tag) query.set('tag', filters.tag);
+    if (filters.withVoice) query.set('voice', '1');
+    history.replaceState(null, '', '#/search?' + query.toString());
+  }
+
+  function update() {
+    chipsBox.replaceChildren(
+      chipRow(t('search.city'), [['', t('search.all_cities')]].concat(CONFIG.cities.map((city) => [city.id, city[lang]])), filters.city, (value) => { filters.city = value; }),
+      chipRow(t('search.sphere'), [['', t('search.all_spheres')]].concat(INTERESTS.map((id) => [id, t('interest.' + id)])), filters.interest, (value) => { filters.interest = value; }),
+      chipRow(t('search.more'), [['', t('search.any')], ['voice', t('search.voice')], ['questions', t('task.type.questions')], ['case', t('task.type.case')],
+        ['people', t('tag.people')], ['tech', t('tag.tech')], ['info', t('tag.info')], ['hands', t('tag.hands')], ['head', t('tag.head')], ['outside', t('tag.outside')]],
+      filters.withVoice ? 'voice' : (filters.taskType || filters.tag), (value) => {
+        filters.withVoice = value === 'voice';
+        filters.taskType = value === 'questions' || value === 'case' ? value : '';
+        filters.tag = !filters.withVoice && !filters.taskType ? value : '';
+      }));
+    const found = searchOrgs(orgs, filters, (org) => t('interest.' + org.interest));
+    results.replaceChildren(el('p', { class: 'small muted' }, t('search.count', { n: found.length })));
+    if (found.length === 0) {
+      results.append(el('div', { class: 'card' }, el('p', {}, t('search.empty')),
+        el('button', { class: 'btn btn-ghost', onclick: () => { Object.assign(filters, { query: '', interest: '', city: '', taskType: '', tag: '', withVoice: false }); input.value = ''; update(); } }, t('search.reset'))));
+    }
+    for (const org of found) results.append(orgCard(org, null));
+    saveUrl();
+  }
+
+  let timer = null;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { filters.query = input.value; update(); }, 250);
+  });
+  update();
+  return el('section', {},
+    el('h1', {}, t('search.title')),
+    el('form', { class: 'search-box', role: 'search', onsubmit: (event) => { event.preventDefault(); filters.query = input.value; update(); } },
+      input, el('button', { class: 'btn', type: 'submit', 'aria-label': t('search.button') }, icon('search'))),
+    orgsOffline ? notice('offline', t('net.cached')) : null,
+    chipsBox, results);
+}
+
+// ---------- Экран: избранное ----------
+async function renderSaved() {
+  await ensureOrgs();
+  await ensureMy(false);
+  const ids = getItem('bk_favorites', []);
+  const list = orgs.filter((org) => ids.includes(org.id));
+  const section = el('section', {}, el('h1', {}, t('fav.title')));
+  if (list.length === 0) {
+    section.append(el('div', { class: 'card' }, el('p', { class: 'row' }, icon('bookmark'), t('fav.empty')), el('a', { class: 'btn', href: '#/search' }, icon('search'), t('search.title'))));
+  }
+  for (const org of list) section.append(orgCard(org, null));
   return section;
 }
 
@@ -301,7 +464,7 @@ function compareView(org) {
   return el('div', { class: 'card' },
     el('h2', { style: 'margin-top:0' }, t('calc.title')),
     el('div', { class: 'compare' },
-      column(t('calc.stay', { city: CONFIG.city[getLang()] }), result.stay, CONFIG.costs.stay),
+      column(t('calc.stay', { city: cityName(org.city) }), result.stay, CONFIG.costs.stay),
       column(t('calc.leave'), result.leave, CONFIG.costs.leave)
     ),
     el('p', { class: 'context' }, t('calc.note')),
@@ -339,9 +502,25 @@ async function renderOrg(id) {
     chips.append(el('li', {}, icon(TAG_ICONS[tag]), t('tag.' + tag)));
   }
 
+  // «Поделиться» — ссылка на эту пробу (удобно отправить другу в WhatsApp).
+  const share = async () => {
+    const url = location.origin + '/#/org/' + org.id;
+    if (navigator.share) {
+      try { await navigator.share({ title: pick(org, 'name').text, text: t('org.share_text'), url }); return; } catch (error) { if (error.name === 'AbortError') return; }
+    }
+    toast(await copyText(url) ? t('org.link_copied') : t('common.copy_failed'));
+  };
+
   const section = el('section', {},
-    backLink('#/list'),
+    el('div', { class: 'row', style: 'justify-content:space-between;flex-wrap:nowrap' },
+      backLink('#/search'),
+      el('span', { class: 'row', style: 'flex-wrap:nowrap' },
+        el('button', { class: 'fav-btn', type: 'button', 'aria-label': t('org.share'), onclick: share }, icon('share')),
+        favButton(org))),
     el('div', { class: 'card-head', style: 'margin-top:12px' }, el('h1', {}, localized(org, 'name')), demoBadge(org)),
+    el('p', { class: 'card-meta' },
+      el('span', {}, icon('i-' + org.interest), t('interest.' + org.interest)),
+      el('span', {}, icon('pin'), cityName(org.city))),
     chips,
     ladderBox
   );
@@ -575,66 +754,6 @@ function submissionCard(sub) {
   return box;
 }
 
-function recoveryBlock() {
-  const token = ensureIdentity().token;
-  const code = formatRecoveryCode(token);
-  const input = el('input', { type: 'text', id: 'restore', autocomplete: 'off', spellcheck: 'false', placeholder: '0000-0000-…' });
-  const message = el('div', { 'aria-live': 'polite' });
-  const restore = async () => {
-    message.replaceChildren();
-    const newToken = parseRecoveryCode(input.value);
-    if (!newToken) { message.append(notice('error', t('my.code_invalid'))); return; }
-    try {
-      const result = await api.loadMySubmissions(newToken);
-      if (!result.list || result.list.length === 0) { message.append(notice('error', t('my.code_empty'))); return; }
-      setItem('bk_token', newToken);
-      setItem('bk_has_subs', true);
-      setItem('bk_nick', result.list[0].nick);
-      updateHeader();
-      toast(t('my.code_restored'));
-      route();
-    } catch (error) {
-      message.append(notice('error', t('error.' + error.code)));
-    }
-  };
-  return el('div', { class: 'card' },
-    el('h2', { class: 'row', style: 'margin-top:0' }, icon('key'), t('my.code_title')),
-    el('p', { class: 'small' }, t('my.code_text')),
-    el('p', { class: 'code', 'aria-label': t('my.code_title') }, code),
-    el('button', { class: 'btn btn-quiet btn-sm', onclick: async () => toast(await copyText(code) ? t('common.copied') : t('common.copy_failed')) }, icon('copy', null, 'icon-sm'), t('common.copy')),
-    el('details', { style: 'margin-top:12px' },
-      el('summary', {}, t('my.code_other')),
-      el('label', { for: 'restore' }, t('my.code_enter')),
-      input,
-      el('button', { class: 'btn btn-sm', style: 'margin-top:8px', onclick: restore }, t('my.code_open')),
-      message
-    )
-  );
-}
-
-function deleteBlock() {
-  const remove = async () => {
-    if (!confirm(t('my.delete_confirm'))) return;
-    try {
-      await api.deleteMyData(ensureIdentity().token);
-      for (const key of ['bk_token', 'bk_nick', 'bk_profile', 'bk_listened', 'bk_queue', 'bk_my_cache', 'bk_has_subs', 'bk_reflect_done']) removeItem(key);
-      mySubs = [];
-      myLoaded = false;
-      ensureIdentity();
-      updateHeader();
-      toast(t('my.deleted'));
-      route();
-    } catch (error) {
-      toast(t('error.' + error.code));
-    }
-  };
-  return el('div', { class: 'card' },
-    el('h2', { style: 'margin-top:0' }, t('my.delete_title')),
-    el('p', { class: 'small' }, t('my.delete_text')),
-    el('button', { class: 'btn btn-danger', onclick: remove }, icon('delete'), t('my.delete'))
-  );
-}
-
 async function sharePassport() {
   try {
     const module = await import('./passport-draw.js');
@@ -663,7 +782,7 @@ async function renderMy() {
   }
 
   if (mySubs.length === 0 && api.getQueue().length === 0) {
-    section.append(el('div', { class: 'card' }, el('p', {}, t('my.empty')), el('a', { class: 'btn', href: '#/list' }, icon('next'), t('my.go_list'))));
+    section.append(el('div', { class: 'card' }, el('p', {}, t('my.empty')), el('a', { class: 'btn', href: '#/search' }, icon('next'), t('my.go_list'))));
   }
   for (const sub of mySubs) section.append(submissionCard(sub));
 
@@ -674,7 +793,7 @@ async function renderMy() {
       el('button', { class: 'btn', onclick: sharePassport }, icon('share'), t('passport.button'))
     ));
   }
-  section.append(recoveryBlock(), deleteBlock());
+  section.append(el('a', { class: 'card row', href: '#/profile', style: 'flex-wrap:nowrap' }, icon('key'), el('span', {}, t('my.code_hint'))));
   return section;
 }
 
@@ -702,44 +821,63 @@ function renderTeam() {
 // ---------- Экран: какие данные мы храним ----------
 function renderPrivacy() {
   const list = el('ul', {});
-  for (const key of ['keep', 'never', 'where', 'delete', 'visit']) list.append(el('li', {}, t('privacy.' + key)));
+  for (const key of ['keep', 'never', 'account', 'where', 'delete', 'visit']) list.append(el('li', {}, t('privacy.' + key)));
   return el('section', {}, el('h1', {}, t('privacy.title')), list);
 }
 
 function renderNotFound() {
-  return el('section', {}, el('h1', {}, t('common.not_found')), el('a', { class: 'btn', href: '#/list' }, t('common.home')));
+  return el('section', {}, el('h1', {}, t('common.not_found')), el('a', { class: 'btn', href: '#/home' }, t('common.home')));
 }
 
 // ---------- Роутер ----------
 const SCREENS = {
+  home: renderHome,
+  search: (param, params) => renderSearch(params),
+  list: (param, params) => renderSearch(params),       // старые ссылки
+  interest: (param, params) => renderSearch(params),   // старые ссылки
+  saved: renderSaved,
+  city: renderCity,
   lang: renderLang,
   age: renderAge,
-  interest: renderInterest,
-  list: renderList,
   org: renderOrg,
   task: renderTask,
   my: renderMy,
+  profile: renderProfile,
+  login: renderLogin,
+  signup: renderSignup,
+  forgot: renderForgot,
+  newpass: renderNewPassword,
   team: renderTeam,
   privacy: renderPrivacy
 };
 
-// Куда вести, если адрес пустой: на первый незаполненный шаг.
+// Какая вкладка нижней панели подсвечена для каждого экрана.
+const TAB_OF = { home: 'home', search: 'search', list: 'search', interest: 'search', org: 'search', task: 'search', saved: 'saved', my: 'my',
+  profile: 'profile', login: 'profile', signup: 'profile', forgot: 'profile', newpass: 'profile', team: 'profile', privacy: 'profile', city: 'home' };
+
+// Куда вести, если адрес пустой: на первый незаполненный шаг знакомства.
 function defaultScreen() {
   if (!getItem('bk_lang', null)) return 'lang';
+  if (!getItem('bk_city', null)) return 'city';
   if (!getItem('bk_age', null)) return 'age';
-  if (!getItem('bk_interest', null)) return 'interest';
-  return 'list';
+  return 'home';
 }
 
 async function route() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/');
+  const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
+  const parts = path.split('/');
   const name = parts[0] || defaultScreen();
   const param = parts[1] ? decodeURIComponent(parts[1]) : null;
+  const params = new URLSearchParams(query || '');
   const main = document.getElementById('main');
+  for (const link of document.querySelectorAll('.tabbar a')) {
+    link.setAttribute('aria-current', link.dataset.tab === TAB_OF[name] ? 'page' : 'false');
+  }
+  document.querySelector('.tabbar').hidden = ['lang', 'city', 'age'].includes(name) && !getItem('bk_age', null);
   main.replaceChildren(el('p', { class: 'loading', role: 'status' }, t('common.loading')));
   try {
     const screen = SCREENS[name] || renderNotFound;
-    main.replaceChildren(await screen(param));
+    main.replaceChildren(await screen(param, params));
   } catch (error) {
     main.replaceChildren(
       notice('error', t('error.' + (error.code || 'server'))),
@@ -753,10 +891,22 @@ async function route() {
 // ---------- Шапка ----------
 function updateHeader() {
   const lang = getLang();
-  document.getElementById('city').textContent = CONFIG.city[lang];
+  document.getElementById('city').textContent = currentCity()[lang];
   const switcher = document.getElementById('lang-switch');
   switcher.lastChild.textContent = lang === 'kk' ? 'Рус' : 'Қаз';
   switcher.setAttribute('aria-label', t('lang.switch'));
+  const theme = document.getElementById('theme-switch');
+  const dark = currentThemeMode() === 'dark';
+  theme.replaceChildren(icon(dark ? 'sun' : 'moon', null, 'icon-sm'));
+  theme.setAttribute('aria-label', dark ? t('set.to_light') : t('set.to_dark'));
+}
+
+// Кнопка в шапке: быстро переключить светлую / тёмную тему.
+function switchTheme() {
+  const next = currentThemeMode() === 'dark' ? 'light' : 'dark';
+  setItem('bk_theme', next);
+  applyTheme(next);
+  updateHeader();
 }
 
 async function switchLanguage() {
@@ -791,9 +941,18 @@ function logOpened() {
 }
 
 async function start() {
+  applyTheme(getItem('bk_theme', 'auto'));
   await loadLang(getItem('bk_lang', 'ru'));
+  ensureIdentity();
+  setupAccount({ route, updateHeader, resetMy: () => { mySubs = []; myLoaded = false; } });
+  // Возврат по ссылке из письма (подтверждение почты или сброс пароля).
+  const redirectType = await auth.consumeRedirect().catch(() => null);
+  if (redirectType === 'recovery') location.hash = '#/newpass';
+  if (auth.currentUser()) await syncAccount();
+  if (redirectType === 'signup') { toast(t('acc.confirmed')); location.hash = '#/home'; }
   updateHeader();
   document.getElementById('lang-switch').addEventListener('click', switchLanguage);
+  document.getElementById('theme-switch').addEventListener('click', switchTheme);
   window.addEventListener('hashchange', route);
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', () => toast(t('net.offline')));
