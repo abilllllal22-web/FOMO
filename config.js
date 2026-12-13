@@ -1,0 +1,63 @@
+// Конфиг Bir Kun. Только публичные данные.
+// supabaseKey — publishable-ключ: он предназначен для браузера и виден любому.
+// Данные защищают правила RLS в базе (supabase/schema.sql), а не секретность ключа.
+// Секретный service_role key здесь НЕ хранится и в репозиторий не попадает.
+
+export const CONFIG = {
+  supabaseUrl: 'https://tthkbnijfivtzicupqmm.supabase.co',
+  supabaseKey: 'sb_publishable_nsx3ONPk0fjAynzzCakj2Q_JfoHqYxM',
+
+  city: { kk: 'Сәтбаев', ru: 'Сатпаев' },
+  region: { kk: 'Ұлытау облысы', ru: 'область Ұлытау' },
+
+  coordinator: {
+    name_kk: 'Жастар орталығының үйлестірушісі',
+    name_ru: 'Координатор молодёжного центра',
+    whatsapp: '',   // впишите общий рабочий номер центра, когда он будет
+    hours_kk: 'Дүйсенбі–жұма, 10:00–18:00',
+    hours_ru: 'Пн–пт, 10:00–18:00'
+  },
+
+  teamContact: '',
+
+  // Цифры из открытых источников. ПРОВЕРЬТЕ перед сдачей: число, дату и источник.
+  facts: [
+    {
+      id: 'region_salary',
+      source: 'Zakon.kz',
+      date: 'Q3 2025',
+      geography: 'область Ұлытау',
+      text_kk: 'Ұлытау облысындағы орташа жалақы — 550,9 мың ₸ (2025 ж. III тоқсан; тау-кен саласын қосады, бұл сенің болашақ жалақың емес).',
+      text_ru: 'Средняя зарплата по области Ұлытау — 550,9 тыс. ₸ (Q3 2025; включает горнодобычу, это не ваша будущая зарплата).'
+    },
+    {
+      id: 'rent',
+      source: 'Finratings.kz',
+      date: 'ноябрь 2026',
+      geography: 'Жезказган, Астана',
+      text_kk: '1 бөлмелі пәтер жалдау: Жезқазған ~150 мың ₸, Астана ~230 мың ₸ (2026 ж. қараша).',
+      text_ru: 'Аренда 1-комнатной: Жезказган ~150 тыс. ₸, Астана ~230 тыс. ₸ (ноябрь 2026).'
+    }
+  ],
+
+  costs: {
+    stay: {
+      rent: { value: 150000, source: 'Finratings.kz', date: 'ноябрь 2026', geography: 'Жезказган' },
+      transport: { value: 0, source: '', date: '', geography: '' }
+    },
+    leave: {
+      rent: { value: 230000, source: 'Finratings.kz', date: 'ноябрь 2026', geography: 'Астана' },
+      transport: { value: 0, source: '', date: '', geography: '' },
+      // Пример заполнения: medicine: { min: 250000, max: 350000, source: '...', date: '...', geography: 'Астана' }
+      salary: {}
+    }
+  },
+
+  team: [
+    { name: 'Билал Абильмансур', role_kk: '', role_ru: '' },
+    { name: 'Сагат Темирлан', role_kk: '', role_ru: '' },
+    { name: 'Кабиев Ансар', role_kk: '', role_ru: '' },
+    { name: 'Наурзбаев Тамирлан', role_kk: '', role_ru: '' },
+    { name: 'Тлеоф Шахназар', role_kk: '', role_ru: '' }
+  ]
+};

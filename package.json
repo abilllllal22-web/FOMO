@@ -1,0 +1,9 @@
+{
+  "name": "bir-kun",
+  "private": true,
+  "type": "module",
+  "description": "Bir Kun — меню проб профессий для подростков малого города",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}

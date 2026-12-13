@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bir Kun</title>
+<meta name="description" content="Bir Kun — меню проб профессий: услышать, попробовать, получить отзыв, прийти.">
+<meta name="theme-color" content="#F6F1E7">
+<link rel="icon" href="/icons/logo.svg" type="image/svg+xml">
+<link rel="icon" href="/icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="modulepreload" href="/js/i18n.js">
+<script type="module" src="/js/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="common.skip">К содержанию</a>
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="#/list"><img src="/icons/logo.svg" alt="" width="32" height="32"><span>Bir Kun <span class="brand-city" id="city"></span></span></a>
+    <div class="top-actions">
+      <button class="btn btn-quiet btn-sm icon-btn" id="lang-switch" type="button"><svg class="icon icon-sm" aria-hidden="true"><use href="/icons/sprite.svg#lang"/></svg><span>Қаз</span></button>
+      <a class="btn btn-quiet btn-sm icon-btn" href="#/my"><svg class="icon icon-sm" aria-hidden="true"><use href="/icons/sprite.svg#person"/></svg><span data-i18n="nav.my">Мои пробы</span></a>
+    </div>
+  </div>
+</header>
+<main id="main" tabindex="-1"><p class="loading">…</p></main>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<footer class="foot">
+  <nav>
+    <a href="#/list" data-i18n="nav.orgs">Организации</a>
+    <a href="#/my" data-i18n="nav.my">Мои пробы</a>
+    <a href="#/privacy" data-i18n="nav.privacy">Данные</a>
+    <a href="#/team" data-i18n="nav.team">Команда</a>
+  </nav>
+  <p data-i18n="foot.note">Без регистрации. Без имени и телефона.</p>
+</footer>
+<noscript>Bir Kun работает с включённым JavaScript.</noscript>
+</body>
+</html>

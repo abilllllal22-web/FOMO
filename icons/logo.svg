@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Bir Kun">
+<!-- Эмблема «Бір күн»: солнце встаёт над 4 ступенями. Медь + графит. -->
+<circle cx="22" cy="22" r="10" fill="#B5562C"/>
+<path d="M6 56V48H20V40H34V32H48V24H58V56Z" fill="#1F2328"/>
+</svg>

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bir Kun — дизайн-система</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icons/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/style.css">
+<style>
+  .swatches, .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; }
+  .swatch { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--paper); font-size: 14px; }
+  .swatch div { height: 64px; }
+  .swatch p { margin: 8px 10px; }
+  .icons figure { margin: 0; padding: 12px 8px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); text-align: center; font-size: 13px; }
+  .icons .icon { width: 32px; height: 32px; color: var(--ink); }
+  .logos { display: flex; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+  .ornament { height: 16px; background: url("/icons/ornament.svg") repeat-x left bottom / 40px 16px; margin: 12px 0; }
+</style>
+</head>
+<body>
+<header class="top"><div class="top-inner"><a class="brand" href="/"><img src="/icons/logo.svg" alt="" width="32" height="32"><span>Bir Kun <span class="brand-city">дизайн-система</span></span></a></div></header>
+<main id="main">
+  <h1>«Ұлытау: медь и степь»</h1>
+  <p class="muted">Регион живёт медью, степью и горами Ұлытау. Отсюда тёплый песочный фон, медный акцент, полынь и небо. Без эмодзи, без чужих иконок и шрифтов.</p>
+
+  <h2>Эмблема</h2>
+  <p>«Бір күн» — «один день»: солнце встаёт над 4 ступенями лестницы проб. Два цвета: медь и графит.</p>
+  <div class="logos">
+    <img src="/icons/logo.svg" alt="Эмблема 24 px" width="24" height="24">
+    <img src="/icons/logo.svg" alt="Эмблема 48 px" width="48" height="48">
+    <img src="/icons/logo.svg" alt="Эмблема 128 px" width="128" height="128">
+    <img src="/icons/icon-192.png" alt="Иконка приложения 192 px" width="96" height="96">
+  </div>
+
+  <h2>Цвета и контраст (WCAG AA ≥ 4.5:1)</h2>
+  <div class="swatches" id="swatches"></div>
+
+  <h2>Типографика — системные шрифты</h2>
+  <p style="font-size:28px;font-weight:700;line-height:1.15;margin:0">28 — заголовок экрана</p>
+  <p style="font-size:20px;font-weight:700;margin:4px 0">20 — заголовок раздела</p>
+  <p style="font-size:16px;margin:4px 0">16 — основной текст, кнопки, поля</p>
+  <p style="font-size:14px;margin:4px 0" class="muted">14 — подписи и источники</p>
+
+  <h2>Орнамент «қошқар мүйіз»</h2>
+  <p class="muted small">Только как акцент: шапка и паспорт проб.</p>
+  <div class="ornament" role="img" aria-label="Орнамент"></div>
+
+  <h2>Лестница — главный элемент</h2>
+  <ol class="ladder" aria-label="Пример лестницы">
+    <li class="done"><span class="dot"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#check"/></svg></span><span>Услышать</span></li>
+    <li class="current"><span class="dot"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#s-try"/></svg></span><span>Попробовать</span></li>
+    <li><span class="dot"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#s-feedback"/></svg></span><span>Получить отзыв</span></li>
+    <li><span class="dot"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#s-visit"/></svg></span><span>Прийти</span></li>
+  </ol>
+
+  <h2>Кнопки, плашки, карточка</h2>
+  <div class="row">
+    <button class="btn"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#s-try"/></svg>Основная</button>
+    <button class="btn btn-ghost">Вторичная</button>
+    <button class="btn btn-quiet"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#useful"/></svg>Полезно</button>
+    <button class="btn btn-quiet" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#not-mine"/></svg>Не моё</button>
+    <button class="btn btn-danger">Удалить</button>
+  </div>
+  <p class="row" style="margin-top:12px"><span class="badge badge-demo">ДЕМО</span><span class="badge badge-wait">ждёт</span><span class="badge badge-ok">отзыв готов</span><span class="badge badge-late">больше 48 ч</span></p>
+  <div class="card"><h3>Карточка</h3><p class="small muted">Мягкие углы 12 px, тонкая рамка вместо тяжёлой тени.</p></div>
+
+  <h2>Значки (собственный спрайт, 24×24, линия 2)</h2>
+  <div class="icons" id="icons"></div>
+</main>
+<script type="module">
+  import { contrastRatio } from '/js/logic/contrast.js';
+  // Палитра: имя, цвет, на каком фоне проверяем контраст.
+  const colors = [
+    ['Графит — текст', '#1F2328', '#F6F1E7'],
+    ['Степной песок — фон', '#F6F1E7', '#1F2328'],
+    ['Медь — кнопки (белый текст)', '#B5562C', '#FFFFFF'],
+    ['Медь — текст', '#A34A22', '#F6F1E7'],
+    ['Полынь — декор', '#5E7A64', null],
+    ['Полынь — текст', '#4E6854', '#F6F1E7'],
+    ['Небо Ұлытау — ссылки', '#2F5D7C', '#F6F1E7'],
+    ['Серый — подписи', '#5A5F66', '#F6F1E7'],
+    ['Тревога — просрочено', '#9E2A22', '#FBE9E5']
+  ];
+  const box = document.getElementById('swatches');
+  for (const [name, hex, against] of colors) {
+    const ratio = against ? contrastRatio(hex, against) : null;
+    const item = document.createElement('div');
+    item.className = 'swatch';
+    item.innerHTML = '<div style="background:' + hex + '"></div><p><strong>' + name + '</strong><br>' + hex +
+      (ratio ? '<br>' + ratio + ':1 ' + (ratio >= 4.5 ? 'AA' : 'только крупно') : '<br>не для текста') + '</p>';
+    box.append(item);
+  }
+  // Значки читаем прямо из спрайта, чтобы витрина всегда показывала все.
+  const names = {
+    'i-medicine': 'Медицина', 'i-tech': 'Техника', 'i-education': 'Образование', 'i-it': 'IT', 'i-service': 'Сервис',
+    's-listen': 'Услышать', 's-try': 'Попробовать', 's-feedback': 'Получить отзыв', 's-visit': 'Прийти',
+    'useful': 'Полезно', 'not-mine': 'Не моё (другой путь)',
+    'a-people': 'Люди', 'a-tech': 'Техника (ось)', 'a-info': 'Информация', 'a-hands': 'Руками', 'a-head': 'Головой', 'a-inside': 'В помещении', 'a-outside': 'На выезде',
+    'play': 'Воспроизвести', 'pause': 'Пауза', 'lang': 'Язык', 'back': 'Назад', 'next': 'Далее', 'share': 'Поделиться', 'download': 'Скачать', 'upload': 'Загрузить',
+    'delete': 'Удалить', 'lock': 'Замок', 'clock': 'Часы', 'group': 'Группа', 'message': 'Сообщение', 'offline': 'Нет сети', 'check': 'Галочка',
+    'copy': 'Копировать', 'key': 'Код', 'person': 'Ник', 'hide': 'Скрыть', 'edit': 'Изменить', 'logout': 'Выйти', 'ladder': 'Лестница', 'coin': 'Зарплата, ₸'
+  };
+  const text = await (await fetch('/icons/sprite.svg')).text();
+  const ids = [...text.matchAll(/<symbol id="([^"]+)"/g)].map((match) => match[1]);
+  const grid = document.getElementById('icons');
+  for (const id of ids) {
+    const figure = document.createElement('figure');
+    figure.innerHTML = '<svg class="icon" aria-hidden="true"><use href="/icons/sprite.svg#' + id + '"/></svg><figcaption>' + (names[id] || id) + '<br><span class="muted">' + id + '</span></figcaption>';
+    grid.append(figure);
+  }
+</script>
+</body>
+</html>
