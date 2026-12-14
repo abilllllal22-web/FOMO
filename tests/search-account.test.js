@@ -51,3 +51,19 @@ test('слияние: первый вход — аккаунта ещё нет',
   assert.equal(merged.mergeFrom, null);
   assert.deepEqual(union([1, 2], [2, 3]), [1, 2, 3]);
 });
+
+test('сортировка проб и значок «Новое»', async () => {
+  const { sortOrgs, isNewOrg } = await import('../js/logic/search.js');
+  const list = [
+    { id: 'a', created_at: '2026-12-01', duration_min: 60 },
+    { id: 'b', created_at: '2026-12-14', duration_min: 30, voice_intro_path: '/x.m4a' },
+    { id: 'c', created_at: '2026-11-01', duration_min: 45 }
+  ];
+  assert.deepEqual(sortOrgs(list, 'new').map((o) => o.id), ['b', 'a', 'c']);
+  assert.deepEqual(sortOrgs(list, 'old').map((o) => o.id), ['c', 'a', 'b']);
+  assert.deepEqual(sortOrgs(list, 'short').map((o) => o.id), ['b', 'c', 'a']);
+  assert.equal(sortOrgs(list, 'voice')[0].id, 'b');
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  assert.equal(isNewOrg(list[1], now), true);
+  assert.equal(isNewOrg(list[2], now), false);
+});

@@ -54,3 +54,19 @@ export function searchOrgs(orgs, filters, sphereLabelOf) {
   found.sort((a, b) => (b.score - a.score) || (a.index - b.index));
   return found.map((item) => item.org);
 }
+
+// Новая проба — добавлена за последние 14 дней. Её помечаем значком «Новое» и показываем первой.
+export function isNewOrg(org, now = Date.now(), days = 14) {
+  return Boolean(org.created_at) && now - new Date(org.created_at).getTime() < days * 86400000;
+}
+
+// Сортировка: new — сначала новые, old — сначала старые, short — короткие задания, voice — с голосом сотрудника.
+export function sortOrgs(list, mode) {
+  const time = (org) => new Date(org.created_at || 0).getTime();
+  const sorted = list.slice();
+  if (mode === 'old') sorted.sort((a, b) => time(a) - time(b));
+  else if (mode === 'short') sorted.sort((a, b) => (a.duration_min - b.duration_min) || (time(b) - time(a)));
+  else if (mode === 'voice') sorted.sort((a, b) => (Number(Boolean(b.voice_intro_path)) - Number(Boolean(a.voice_intro_path))) || (time(b) - time(a)));
+  else sorted.sort((a, b) => time(b) - time(a));
+  return sorted;
+}

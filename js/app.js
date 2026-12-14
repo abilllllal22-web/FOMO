@@ -13,7 +13,9 @@ import { findPersonalData } from './logic/pii.js';
 import { getLadderState, pickSubmission } from './logic/ladder.js';
 import { emptyProfile, updateProfile, recommend, hasRatings } from './logic/recommend.js';
 import { formatSalary, formatNumber, buildContextLine, compareStayLeave, factsForCity, costsForCity } from './logic/money.js';
-import { searchOrgs } from './logic/search.js';
+import { searchOrgs, sortOrgs, isNewOrg } from './logic/search.js';
+import { studentEvents, upcoming } from './logic/calendar.js';
+import { calendarView, eventRow, icsButton, dateOf, timeOf } from './calendar-ui.js';
 import { getItem, setItem, removeItem } from './store.js';
 import * as auth from './auth.js';
 import { setupCommunity, renderSetup, renderPortfolio, renderPublicProfile, renderCommunities, renderCommunity, renderMentor, renderNewCommunity } from './community-ui.js';
@@ -156,7 +158,7 @@ function renderLang() {
     await loadLang(lang);
     ensureIdentity();
     updateHeader();
-    location.hash = '#/city';
+    location.hash = CONFIG.cities.length > 1 ? '#/city' : (getItem('bk_age', null) ? '#/home' : '#/age');
   };
   const steps = el('ol', { class: 'facts' });
   for (const step of ['listen', 'try', 'feedback', 'visit']) {
@@ -227,7 +229,7 @@ function orgCard(org, reason) {
   return el('article', { class: 'card linked' },
     el('div', { class: 'card-head' },
       el('h3', {}, el('a', { href: '#/org/' + org.id }, localized(org, 'name'))),
-      el('span', { class: 'row', style: 'flex-wrap:nowrap' }, demoBadge(org), favButton(org))),
+      el('span', { class: 'row', style: 'flex-wrap:nowrap' }, isNewOrg(org) ? el('span', { class: 'badge badge-new' }, t('search.new_badge')) : null, demoBadge(org), favButton(org))),
     el('p', { class: 'card-meta' },
       el('span', {}, icon('i-' + org.interest), t('interest.' + org.interest)),
       el('span', {}, icon('pin'), cityName(org.city)),
@@ -251,7 +253,9 @@ async function renderHome() {
 
   const query = el('input', { type: 'search', id: 'home-q', placeholder: t('search.placeholder'), 'aria-label': t('search.placeholder'), enterkeyhint: 'search' });
   const hero = el('div', { class: 'hero' },
-    el('a', { class: 'city-chip', href: '#/city' }, icon('pin', null, 'icon-sm'), city[lang], icon('next', null, 'icon-sm')),
+    CONFIG.cities.length > 1
+      ? el('a', { class: 'city-chip', href: '#/city' }, icon('pin', null, 'icon-sm'), city[lang], icon('next', null, 'icon-sm'))
+      : el('span', { class: 'city-chip' }, icon('pin', null, 'icon-sm'), city[lang]),
     el('h1', { style: 'margin-top:12px' }, t('home.title')),
     el('p', { class: 'muted', style: 'margin:0' }, t('home.subtitle')),
     el('form', { class: 'search-box', role: 'search', onsubmit: (event) => {
@@ -267,6 +271,15 @@ async function renderHome() {
   const waiting = mySubs.filter((sub) => sub.status !== 'feedback_ready').length;
   if (ready > 0) section.append(el('a', { class: 'card', href: '#/my', style: 'border-color:var(--copper)' }, el('p', { class: 'row', style: 'margin:0;font-weight:700' }, icon('s-feedback'), t('home.feedback_ready', { n: ready }))));
   else if (waiting > 0) section.append(el('a', { class: 'card', href: '#/my' }, el('p', { class: 'row', style: 'margin:0' }, icon('clock'), t('home.waiting', { n: waiting }))));
+  const nextMeeting = mySubs.filter((sub) => sub.meeting_at && new Date(sub.meeting_at) >= Date.now()).sort((a, b) => new Date(a.meeting_at) - new Date(b.meeting_at))[0];
+  if (nextMeeting) section.append(meetingNotice(nextMeeting));
+
+  // Новые пробы — первым рядом, чтобы их сразу было видно.
+  const newest = sortOrgs(inCity, 'new').slice(0, 3);
+  if (newest.length) {
+    section.append(el('div', { class: 'section-head' }, el('h2', {}, t('home.new_title')), el('a', { href: '#/search?sort=new' }, t('home.all'))));
+    for (const org of newest) section.append(orgCard(org, null));
+  }
 
   const voices = inCity.filter((org) => org.voice_intro_path && org.voice_consent).length;
   const spheresInCity = new Set(inCity.map((org) => org.interest)).size;
@@ -324,7 +337,8 @@ async function renderSearch(params) {
     city: params.has('city') ? params.get('city') : currentCity().id,
     taskType: params.get('type') || '',
     tag: params.get('tag') || '',
-    withVoice: params.get('voice') === '1'
+    withVoice: params.get('voice') === '1',
+    sort: params.get('sort') || 'new'
   };
   if (filters.city === 'all') filters.city = '';
 
@@ -350,12 +364,14 @@ async function renderSearch(params) {
     if (filters.taskType) query.set('type', filters.taskType);
     if (filters.tag) query.set('tag', filters.tag);
     if (filters.withVoice) query.set('voice', '1');
+    if (filters.sort !== 'new') query.set('sort', filters.sort);
     history.replaceState(null, '', '#/search?' + query.toString());
   }
 
   function update() {
-    chipsBox.replaceChildren(
-      chipRow(t('search.city'), [['', t('search.all_cities')]].concat(CONFIG.cities.map((city) => [city.id, city[lang]])), filters.city, (value) => { filters.city = value; }),
+    chipsBox.replaceChildren(...[
+      chipRow(t('search.sort'), [['new', t('search.sort_new')], ['old', t('search.sort_old')], ['short', t('search.sort_short')], ['voice', t('search.sort_voice')]], filters.sort, (value) => { filters.sort = value; }),
+      CONFIG.cities.length > 1 ? chipRow(t('search.city'), [['', t('search.all_cities')]].concat(CONFIG.cities.map((city) => [city.id, city[lang]])), filters.city, (value) => { filters.city = value; }) : null,
       chipRow(t('search.sphere'), [['', t('search.all_spheres')]].concat(INTERESTS.map((id) => [id, t('interest.' + id)])), filters.interest, (value) => { filters.interest = value; }),
       chipRow(t('search.more'), [['', t('search.any')], ['voice', t('search.voice')], ['questions', t('task.type.questions')], ['case', t('task.type.case')],
         ['people', t('tag.people')], ['tech', t('tag.tech')], ['info', t('tag.info')], ['hands', t('tag.hands')], ['head', t('tag.head')], ['outside', t('tag.outside')]],
@@ -363,12 +379,14 @@ async function renderSearch(params) {
         filters.withVoice = value === 'voice';
         filters.taskType = value === 'questions' || value === 'case' ? value : '';
         filters.tag = !filters.withVoice && !filters.taskType ? value : '';
-      }));
-    const found = searchOrgs(orgs, filters, (org) => t('interest.' + org.interest));
+      })].filter(Boolean));
+    // С поисковым запросом — сначала самые подходящие; без запроса — по выбранной сортировке.
+    let found = searchOrgs(orgs, filters, (org) => t('interest.' + org.interest));
+    if (!filters.query.trim() || params.has('sort') || filters.sort !== 'new') found = sortOrgs(found, filters.sort);
     results.replaceChildren(el('p', { class: 'small muted' }, t('search.count', { n: found.length })));
     if (found.length === 0) {
       results.append(el('div', { class: 'card' }, el('p', {}, t('search.empty')),
-        el('button', { class: 'btn btn-ghost', onclick: () => { Object.assign(filters, { query: '', interest: '', city: '', taskType: '', tag: '', withVoice: false }); input.value = ''; update(); } }, t('search.reset'))));
+        el('button', { class: 'btn btn-ghost', onclick: () => { Object.assign(filters, { query: '', interest: '', city: '', taskType: '', tag: '', withVoice: false, sort: 'new' }); input.value = ''; update(); } }, t('search.reset'))));
     }
     for (const org of found) results.append(orgCard(org, null));
     saveUrl();
@@ -791,7 +809,14 @@ async function renderMy() {
   if (mySubs.length === 0 && api.getQueue().length === 0) {
     section.append(el('div', { class: 'card' }, el('p', {}, t('my.empty')), el('a', { class: 'btn', href: '#/search' }, icon('next'), t('my.go_list'))));
   }
-  for (const sub of mySubs) section.append(submissionCard(sub));
+  section.append(el('a', { class: 'card linked-row', href: '#/calendar' }, icon('clock'),
+    el('span', {}, el('strong', { style: 'display:block' }, t('cal.title')), el('span', { class: 'small muted' }, t('cal.subtitle'))),
+    el('span', { class: 'end' }, icon('next', null, 'icon-sm'))));
+  for (const sub of mySubs) {
+    const meeting = meetingNotice(sub);
+    if (meeting && new Date(sub.meeting_at) >= Date.now() - 86400000) section.append(meeting);
+    section.append(submissionCard(sub));
+  }
 
   if (mySubs.length > 0) {
     section.append(el('div', { class: 'card' },
@@ -802,6 +827,41 @@ async function renderMy() {
   }
   section.append(el('a', { class: 'card row', href: '#/profile', style: 'flex-wrap:nowrap' }, icon('key'), el('span', {}, t('my.code_hint'))));
   return section;
+}
+
+// ---------- Экран: календарь (встречи и сроки отзывов) ----------
+function subName(sub) {
+  return getLang() === 'kk' ? sub.org_name_kk : sub.org_name_ru;
+}
+
+function meetingExtra(event) {
+  return event.type === 'meeting' ? icsButton(event) : null;
+}
+
+async function renderCalendar() {
+  ensureIdentity();
+  await ensureMy(true);
+  const events = studentEvents(mySubs, subName);
+  const next = upcoming(events);
+  return el('section', {},
+    el('h1', { class: 'row' }, icon('clock'), t('cal.title')),
+    el('p', { class: 'muted' }, t('cal.subtitle')),
+    next.length
+      ? el('div', { class: 'card' }, el('h2', { style: 'margin-top:0' }, t('cal.upcoming')),
+        el('ul', { class: 'cal-list' }, ...next.map((event) => eventRow(event, meetingExtra, true))))
+      : el('div', { class: 'card' }, el('p', {}, t('cal.empty')), el('a', { class: 'btn', href: '#/search' }, icon('search'), t('my.go_list'))),
+    el('div', { class: 'card' }, calendarView(events, meetingExtra)));
+}
+
+// Встреча в карточке ответа и на главной.
+function meetingNotice(sub) {
+  if (!sub.meeting_at) return null;
+  const event = { type: 'meeting', at: sub.meeting_at, title: subName(sub), format: sub.meeting_format, place: sub.meeting_place, id: sub.id };
+  return el('div', { class: 'card meeting-card' },
+    el('p', { class: 'row', style: 'margin:0;font-weight:700' }, icon('group'), t('cal.meeting_set')),
+    el('p', { style: 'margin:4px 0' }, dateOf(sub.meeting_at), ', ', timeOf(sub.meeting_at), ' · ', t('cal.format_' + (sub.meeting_format || 'offline'))),
+    sub.meeting_place ? el('p', { class: 'small', style: 'margin:0' }, sub.meeting_place) : null,
+    icsButton(event));
 }
 
 // ---------- Экран: команда ----------
@@ -857,6 +917,7 @@ const SCREENS = {
   c: renderCommunity,
   mentor: renderMentor,
   'new-community': renderNewCommunity,
+  calendar: renderCalendar,
   login: renderLogin,
   signup: renderSignup,
   forgot: renderForgot,
@@ -867,7 +928,7 @@ const SCREENS = {
 
 // Какая вкладка нижней панели подсвечена для каждого экрана.
 const TAB_OF = { home: 'home', search: 'search', list: 'search', interest: 'search', org: 'search', task: 'search', saved: 'profile', my: 'my',
-  community: 'community', c: 'community', mentor: 'community', 'new-community': 'community',
+  calendar: 'my', community: 'community', c: 'community', mentor: 'community', 'new-community': 'community',
   settings: 'profile', setup: 'profile', u: 'profile', profile: 'profile', login: 'profile', signup: 'profile', forgot: 'profile', newpass: 'profile', team: 'profile', privacy: 'profile', city: 'home' };
 
 // Куда вести, если адрес пустой: на первый незаполненный шаг знакомства.
@@ -959,6 +1020,8 @@ async function start() {
   applyTheme(getItem('bk_theme', 'auto'));
   await loadLang(getItem('bk_lang', 'ru'));
   ensureIdentity();
+  // Сейчас работаем в одном городе (Актобе): выбираем его сами, экран выбора города не нужен.
+  if (CONFIG.cities.length === 1 && getItem('bk_city', null) !== CONFIG.cities[0].id) setItem('bk_city', CONFIG.cities[0].id);
   setupAccount({ route, updateHeader, resetMy: () => { mySubs = []; myLoaded = false; } });
   setupCommunity({ route, sharePassport: async () => { await ensureMy(true); return sharePassport(); } });
   // Возврат по ссылке из письма (подтверждение почты или сброс пароля).

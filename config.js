@@ -7,15 +7,10 @@ export const CONFIG = {
   supabaseUrl: 'https://tthkbnijfivtzicupqmm.supabase.co',
   supabaseKey: 'sb_publishable_nsx3ONPk0fjAynzzCakj2Q_JfoHqYxM',
 
-  // Города: область Ұлытау (3 города + 2 района, данные акимата области) и Актобе.
-  // id используется в базе (orgs.city). Новый город = новая строка здесь.
-  defaultCity: 'satpayev',
+  // Сейчас работаем только в Актобе: там есть реальное предложение. Новый город = новая строка здесь
+  // (тогда снова появятся экран выбора города и фильтр по городам).
+  defaultCity: 'aktobe',
   cities: [
-    { id: 'satpayev', kk: 'Сәтбаев', ru: 'Сатпаев', region_kk: 'Ұлытау облысы', region_ru: 'область Ұлытау' },
-    { id: 'jezkazgan', kk: 'Жезқазған', ru: 'Жезказган', region_kk: 'облыс орталығы', region_ru: 'центр области' },
-    { id: 'karazhal', kk: 'Қаражал', ru: 'Каражал', region_kk: 'Ұлытау облысы', region_ru: 'область Ұлытау' },
-    { id: 'ulytau', kk: 'Ұлытау ауданы', ru: 'Улытауский район', region_kk: 'Ұлытау ауылы', region_ru: 'село Улытау' },
-    { id: 'zhanaarka', kk: 'Жаңаарқа ауданы', ru: 'Жанааркинский район', region_kk: 'Атасу кенті', region_ru: 'посёлок Атасу' },
     { id: 'aktobe', kk: 'Ақтөбе', ru: 'Актобе', region_kk: 'Ақтөбе облысының орталығы', region_ru: 'центр Актюбинской области' }
   ],
 
@@ -32,24 +27,6 @@ export const CONFIG = {
   // Цифры из открытых источников. ПРОВЕРЬТЕ перед сдачей: число, дату и источник.
   // cities — для каких городов показывать факт (без поля — для всех).
   facts: [
-    {
-      id: 'region_salary',
-      cities: ['satpayev', 'jezkazgan', 'karazhal', 'ulytau', 'zhanaarka'],
-      source: 'Zakon.kz',
-      date: 'Q3 2025',
-      geography: 'область Ұлытау',
-      text_kk: 'Ұлытау облысындағы орташа жалақы — 550,9 мың ₸ (2025 ж. III тоқсан; тау-кен саласын қосады, бұл сенің болашақ жалақың емес).',
-      text_ru: 'Средняя зарплата по области Ұлытау — 550,9 тыс. ₸ (Q3 2025; включает горнодобычу, это не ваша будущая зарплата).'
-    },
-    {
-      id: 'rent',
-      cities: ['satpayev', 'jezkazgan', 'karazhal', 'ulytau', 'zhanaarka'],
-      source: 'Finratings.kz',
-      date: 'ноябрь 2026',
-      geography: 'Жезказган, Астана',
-      text_kk: '1 бөлмелі пәтер жалдау: Жезқазған ~150 мың ₸, Астана ~230 мың ₸ (2026 ж. қараша).',
-      text_ru: 'Аренда 1-комнатной: Жезказган ~150 тыс. ₸, Астана ~230 тыс. ₸ (ноябрь 2026).'
-    },
     {
       id: 'aktobe_salary',
       cities: ['aktobe'],
@@ -72,7 +49,7 @@ export const CONFIG = {
 
   costs: {
     stay: {
-      rent: { value: 150000, source: 'Finratings.kz', date: 'ноябрь 2026', geography: 'Жезказган' },
+      rent: { value: 135000, source: 'Krisha.kz', date: 'ноябрь 2026', geography: 'Актобе' },
       transport: { value: 0, source: '', date: '', geography: '' }
     },
     // Своя аренда для города; если города здесь нет — берётся stay.

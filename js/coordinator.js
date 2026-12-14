@@ -8,6 +8,8 @@ import { loadLang, t, getLang } from './i18n.js';
 import { el, icon, notice, toast, formatDate, copyText, audioPlayer } from './ui.js';
 import { audioUrl } from './api.js';
 import { sortForCoordinator, isOverdue, findGroupVisits, buildForwardMessage, buildWhatsAppLink } from './logic/coord.js';
+import { coordinatorEvents, upcoming, deadlineOf } from './logic/calendar.js';
+import { calendarView, eventRow, dateOf, timeOf } from './calendar-ui.js';
 import { computeFunnel, countReflections, averageFeedbackHours, toCsv, filterSince, REFLECTIONS } from './logic/funnel.js';
 
 const db = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
@@ -31,7 +33,7 @@ function showError(error) {
 
 function cityName(id) {
   const city = CONFIG.cities.find((item) => item.id === id);
-  return city ? city[getLang()] : id;
+  return city ? city[getLang()] : '';
 }
 
 // Тема берётся из настроек сайта (светлая / тёмная / как в системе).
@@ -113,7 +115,7 @@ async function loadAll() {
 // ---------- Панель с вкладками ----------
 function renderPanel() {
   const tabs = el('div', { class: 'tabs', role: 'tablist' });
-  for (const name of ['answers', 'orgs', 'funnel', 'moderation']) {
+  for (const name of ['answers', 'calendar', 'orgs', 'funnel', 'moderation', 'settings']) {
     tabs.append(el('button', {
       role: 'tab',
       'aria-selected': tab === name ? 'true' : 'false',
@@ -130,6 +132,8 @@ function renderPanel() {
   if (tab === 'orgs') renderOrgs(content);
   if (tab === 'funnel') renderFunnel(content);
   if (tab === 'moderation') renderModeration(content);
+  if (tab === 'calendar') renderCalendarTab(content);
+  if (tab === 'settings') renderSettings(content);
 }
 
 // ---------- Вкладка «Ответы» ----------
@@ -182,7 +186,8 @@ function answerCard(sub) {
       el('h3', {}, orgName(sub.org_id)),
       el('span', { class: 'badge ' + (sub.status === 'feedback_ready' ? 'badge-ok' : 'badge-wait') }, t('status.' + sub.status))),
     late ? el('p', { class: 'badge badge-late', style: 'margin:6px 0' }, icon('clock', null, 'icon-sm'), t('c.overdue')) : null,
-    el('p', { class: 'small muted' }, (org ? cityName(org.city) + ' · ' : '') + sub.nick + ' · ' + sub.age_group + ' · ' + sub.lang.toUpperCase() + ' · ' + formatDate(sub.created_at)),
+    sub.status !== 'feedback_ready' ? el('p', { class: 'small row' }, icon('clock', null, 'icon-sm'), t('c.deadline', { date: dateOf(deadlineOf(sub)) + ', ' + timeOf(deadlineOf(sub)) })) : null,
+    el('p', { class: 'small muted' }, (org && cityName(org.city) ? cityName(org.city) + ' · ' : '') + sub.nick + ' · ' + sub.age_group + ' · ' + sub.lang.toUpperCase() + ' · ' + formatDate(sub.created_at)),
     sub.question ? el('p', { class: 'small' }, el('strong', {}, t('c.fwd.question') + ': '), sub.question) : null,
     el('p', { class: 'answer-text' }, sub.answer),
     el('div', { class: 'row' },
@@ -195,6 +200,7 @@ function answerCard(sub) {
         : el('span', { class: 'hint' }, t('c.no_whatsapp')))
   );
 
+  card.append(meetingForm(sub));
   if (sub.status === 'feedback_ready') {
     card.append(el('h3', { class: 'row', style: 'margin-top:12px' }, icon('s-feedback'), t('my.feedback_title')));
     if (sub.audio_path) card.append(audioPlayer(audioUrl(sub.audio_path, 'feedback-audio')));
@@ -211,6 +217,75 @@ function answerCard(sub) {
     card.append(feedbackForm(sub));
   }
   return card;
+}
+
+// Встреча с учеником: дата и время, онлайн или офлайн, адрес или ссылка. Ученик увидит её в своём календаре.
+function toLocalInput(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function meetingForm(sub) {
+  const when = el('input', { type: 'datetime-local', id: 'm-at-' + sub.id, value: toLocalInput(sub.meeting_at) });
+  const format = el('select', { id: 'm-f-' + sub.id },
+    el('option', { value: 'offline', selected: sub.meeting_format !== 'online' }, t('cal.format_offline')),
+    el('option', { value: 'online', selected: sub.meeting_format === 'online' }, t('cal.format_online')));
+  const place = el('input', { type: 'text', id: 'm-p-' + sub.id, maxlength: 200, value: sub.meeting_place || '', placeholder: t('c.meeting_place_ph') });
+  const save = async (clear) => {
+    if (!clear && !when.value) { toast(t('c.meeting_need_date')); return; }
+    const changes = clear ? { meeting_at: null, meeting_format: null, meeting_place: null }
+      : { meeting_at: new Date(when.value).toISOString(), meeting_format: format.value, meeting_place: place.value.trim() || null };
+    if (await updateSubmission(sub, changes)) { toast(t('c.saved')); renderPanel(); }
+  };
+  return el('details', { class: 'meeting-form', open: Boolean(sub.meeting_at) },
+    el('summary', {}, icon('group', null, 'icon-sm'), sub.meeting_at
+      ? t('c.meeting_is', { date: dateOf(sub.meeting_at) + ', ' + timeOf(sub.meeting_at) })
+      : t('c.meeting_add')),
+    el('div', { class: 'grid2' },
+      el('div', {}, el('label', { for: when.id }, t('c.meeting_when')), when),
+      el('div', {}, el('label', { for: format.id }, t('c.meeting_format')), format)),
+    el('label', { for: place.id }, t('c.meeting_place')), place,
+    el('div', { class: 'row', style: 'margin-top:8px' },
+      el('button', { type: 'button', class: 'btn btn-sm', onclick: () => save(false) }, icon('check', null, 'icon-sm'), t('c.save')),
+      sub.meeting_at ? el('button', { type: 'button', class: 'btn btn-quiet btn-sm', onclick: () => save(true) }, t('c.meeting_cancel')) : null));
+}
+
+// ---------- Вкладка «Календарь»: до какого числа ответить и какие встречи назначены ----------
+function renderCalendarTab(container) {
+  const events = coordinatorEvents(subs, (sub) => orgName(sub.org_id));
+  const overdue = events.filter((event) => event.type === 'overdue').length;
+  const next = upcoming(events, Date.now(), 8);
+  container.replaceChildren(
+    el('p', { class: 'small muted' }, t('c.cal_hint')),
+    overdue ? el('p', { class: 'badge badge-late', style: 'margin:0 0 12px' }, icon('clock', null, 'icon-sm'), t('c.cal_overdue', { n: overdue })) : null,
+    next.length ? el('div', { class: 'card' }, el('h2', { style: 'margin-top:0' }, t('cal.upcoming')), el('ul', { class: 'cal-list' }, ...next.map((event) => eventRow(event, null, true)))) : null,
+    el('div', { class: 'card' }, calendarView(events)));
+}
+
+// ---------- Вкладка «Настройки»: почта для уведомлений ----------
+async function renderSettings(container) {
+  container.replaceChildren(el('p', { class: 'loading' }, t('common.loading')));
+  const { data, error } = await db.from('coord_settings').select('*').eq('id', true).maybeSingle();
+  if (error) { showError(error); return; }
+  const settings = data || {};
+  const email = el('input', { type: 'email', id: 'notify-email', value: settings.notify_email || '', autocomplete: 'email', placeholder: 'name@example.com' });
+  const answers = el('input', { type: 'checkbox', id: 'notify-answers', checked: settings.notify_answers !== false });
+  const mentors = el('input', { type: 'checkbox', id: 'notify-mentors', checked: settings.notify_mentors !== false });
+  container.replaceChildren(el('div', { class: 'card' },
+    el('h2', { class: 'row', style: 'margin-top:0' }, icon('mail'), t('c.set.title')),
+    el('p', { class: 'small' }, t('c.set.text')),
+    el('label', { for: 'notify-email' }, t('c.set.email')), email,
+    el('label', { class: 'check', for: 'notify-answers' }, answers, el('span', {}, t('c.set.answers'))),
+    el('label', { class: 'check', for: 'notify-mentors' }, mentors, el('span', {}, t('c.set.mentors'))),
+    el('button', { class: 'btn', onclick: async () => {
+      const value = email.value.trim();
+      if (value && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(value)) { toast(t('auth.error.invalid_email')); return; }
+      const result = await db.from('coord_settings').update({ notify_email: value || null, notify_answers: answers.checked, notify_mentors: mentors.checked, updated_at: new Date().toISOString() }).eq('id', true);
+      if (result.error) { showError(result.error); return; }
+      toast(t('c.saved'));
+    } }, icon('check', null, 'icon-sm'), t('c.save')),
+    el('p', { class: 'hint' }, t('c.set.hint'))));
 }
 
 // Форма «Загрузить отзыв»: аудио из WhatsApp и/или текст, затем «Отзыв получен».
@@ -272,7 +347,7 @@ function renderOrgs(container) {
         el('span', { class: 'row' },
           org.is_demo ? el('span', { class: 'badge badge-demo' }, t('common.demo')) : null,
           el('span', { class: 'badge ' + (org.is_active ? 'badge-ok' : 'badge-wait') }, org.is_active ? t('c.active') : t('c.hidden')))),
-      el('p', { class: 'small muted' }, cityName(org.city) + ' · ' + t('interest.' + org.interest) + ' · ' + t('tag.' + org.tag_with) + ' · ' + t('tag.' + org.tag_how) + ' · ' + t('tag.' + org.tag_where)),
+      el('p', { class: 'small muted' }, (cityName(org.city) ? cityName(org.city) + ' · ' : '') + t('interest.' + org.interest) + ' · ' + t('tag.' + org.tag_with) + ' · ' + t('tag.' + org.tag_how) + ' · ' + t('tag.' + org.tag_where)),
       el('div', { class: 'row' },
         el('button', { class: 'btn btn-quiet btn-sm', onclick: () => renderOrgForm(container, org) }, icon('edit', null, 'icon-sm'), t('c.edit')),
         el('button', { class: 'btn btn-quiet btn-sm', onclick: async () => {

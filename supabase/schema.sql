@@ -864,3 +864,81 @@ begin
   return v_count;
 end $$;
 revoke execute on function public.purge_old_submissions() from public, anon, authenticated;
+
+-- =====================================================================
+-- ВЕРСИЯ 5: только Актобе, встречи и календарь, почта для уведомлений координатора
+-- =====================================================================
+
+-- Сейчас работаем только в Актобе: пробы других городов скрываем (не удаляем).
+update public.orgs set is_active = false where city <> 'aktobe';
+
+-- Встреча по заявке: координатор назначает дату, формат (онлайн/офлайн) и место или ссылку.
+alter table public.submissions add column if not exists meeting_at timestamptz;
+alter table public.submissions add column if not exists meeting_format text check (meeting_format in ('online','offline'));
+alter table public.submissions add column if not exists meeting_place text check (char_length(meeting_place) <= 200);
+alter table public.submissions add column if not exists notified_at timestamptz;
+
+drop function if exists public.my_submissions(text);
+create or replace function public.my_submissions(p_token text)
+returns table (
+  id uuid, org_id uuid, nick text, org_name_kk text, org_name_ru text,
+  question text, answer text, status text, audio_path text, feedback_text text,
+  advice_quote text, rating smallint, reflection text, visited boolean,
+  created_at timestamptz, feedback_at timestamptz,
+  meeting_at timestamptz, meeting_format text, meeting_place text
+)
+language sql stable security definer set search_path = public as $$
+  select s.id, s.org_id, s.nick, o.name_kk, o.name_ru, s.question, s.answer, s.status,
+         case when s.status = 'feedback_ready' then s.audio_path end,
+         case when s.status = 'feedback_ready' then s.feedback_text end,
+         case when s.status = 'feedback_ready' then s.advice_quote end,
+         s.rating, s.reflection, s.visited, s.created_at, s.feedback_at,
+         s.meeting_at, s.meeting_format, s.meeting_place
+  from submissions s join orgs o on o.id = s.org_id
+  where s.token_hash = public.token_hash(p_token)
+  order by s.created_at desc;
+$$;
+grant execute on function public.my_submissions(text) to anon, authenticated;
+
+-- Настройки координатора: почта, куда приходят новые ответы школьников и заявки наставников.
+create table if not exists public.coord_settings (
+  id boolean primary key default true check (id),
+  notify_email text check (notify_email ~* '^[^@\s]+@[^@\s]+\.[a-z]{2,}$'),
+  notify_answers boolean not null default true,
+  notify_mentors boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+insert into public.coord_settings (id) values (true) on conflict do nothing;
+alter table public.coord_settings enable row level security;
+revoke all on public.coord_settings from anon, authenticated;
+grant select, update on public.coord_settings to authenticated;
+drop policy if exists coord_settings_rw on public.coord_settings;
+create policy coord_settings_rw on public.coord_settings for all to authenticated
+  using (public.is_coordinator()) with check (public.is_coordinator());
+
+-- Письмо отправляет функция notify (supabase/functions/notify) через Resend.
+-- База лишь «стучится» в неё с id записи; функция сама читает данные и отправляет письмо один раз.
+create extension if not exists pg_net with schema extensions;
+
+create or replace function public.notify_coordinator()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_id uuid;
+begin
+  if tg_argv[0] = 'mentor' then v_id := new.user_id; else v_id := new.id; end if;
+  perform net.http_post(
+    url := 'https://tthkbnijfivtzicupqmm.supabase.co/functions/v1/notify',
+    body := jsonb_build_object('type', tg_argv[0], 'id', v_id),
+    headers := '{"Content-Type":"application/json"}'::jsonb);
+  return new;
+exception when others then
+  return new;  -- уведомление не должно ломать сохранение ответа
+end $$;
+revoke execute on function public.notify_coordinator() from public, anon, authenticated;
+
+drop trigger if exists submissions_notify on public.submissions;
+create trigger submissions_notify after insert on public.submissions
+  for each row execute function public.notify_coordinator('answer');
+drop trigger if exists profiles_mentor_notify on public.profiles;
+create trigger profiles_mentor_notify after update of mentor_status on public.profiles
+  for each row when (new.mentor_status = 'pending' and old.mentor_status is distinct from 'pending')
+  execute function public.notify_coordinator('mentor');
