@@ -1,4 +1,4 @@
-// Bir Kun — страница координатора: вход, ответы школьников, организации, воронка.
+// FOMO — страница координатора: вход, ответы школьников, организации, воронка.
 // Здесь используем библиотеку supabase-js: она нужна для входа (Auth) и загрузки файлов (Storage).
 // Права координатора проверяет база (таблица coordinators + RLS), а не этот код.
 
@@ -413,7 +413,7 @@ async function renderFunnel(container) {
 
   const downloadCsv = () => {
     const csv = toCsv(funnel, reflections, avgHours, period);
-    const link = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'bir-kun-metrics-' + period + '.csv' });
+    const link = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'fomo-metrics-' + period + '.csv' });
     link.click();
   };
 

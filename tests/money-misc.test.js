@@ -58,3 +58,13 @@ test('контраст палитры — не ниже WCAG AA 4.5:1', () => {
   assert.ok(contrastRatio('#2F5D7C', sand) >= 4.5);   // ссылки
   assert.ok(contrastRatio('#5A5F66', sand) >= 4.5);   // серый
 });
+
+test('факты и аренда по городу', async () => {
+  const { factsForCity, costsForCity } = await import('../js/logic/money.js');
+  const facts = [{ id: 'a', cities: ['aktobe'] }, { id: 'u', cities: ['jezkazgan'] }, { id: 'all' }];
+  assert.deepEqual(factsForCity(facts, 'aktobe').map((f) => f.id), ['a', 'all']);
+  const costs = { stay: { rent: { value: 150000 }, transport: { value: 0 } }, stayByCity: { aktobe: { rent: { value: 135000 } } }, leave: {} };
+  assert.equal(costsForCity(costs, 'aktobe').stay.rent.value, 135000);
+  assert.equal(costsForCity(costs, 'aktobe').stay.transport.value, 0);
+  assert.equal(costsForCity(costs, 'satpayev').stay.rent.value, 150000);
+});

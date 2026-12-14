@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg">
-<!-- Bir Kun: собственные значки. Сетка 24×24, линия 2, скруглённые концы, цвет = currentColor. -->
+<!-- FOMO: собственные значки. Сетка 24×24, линия 2, скруглённые концы, цвет = currentColor. -->
 <defs><style>symbol{overflow:visible}</style></defs>
 <symbol id="i-medicine" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></symbol>
 <symbol id="i-tech" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><circle cx="12" cy="12" r="3"/></symbol>

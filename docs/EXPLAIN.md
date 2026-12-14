@@ -66,3 +66,25 @@
 - **js/auth.js** — регистрация, вход, сброс пароля через Supabase Auth обычными `fetch`. Сессия хранится в localStorage, токен доступа обновляется сам.
 - **js/account-ui.js** — экраны «Профиль», «Вход», «Регистрация», «Забыли пароль» и синхронизация. При входе данные телефона и аккаунта объединяются (`js/logic/account.js`), а ответы со старого токена переносятся на токен аккаунта (функция базы `merge_tokens`).
 - **Аккаунт необязателен.** Без него всё работает по токену на телефоне, как раньше. В аккаунте хранится только почта (в Supabase Auth) и настройки. Кнопка «Удалить аккаунт» удаляет всё (функция `delete_my_account`).
+
+## Версия 3: название FOMO и город Актобе
+
+Сайт переименован в **FOMO** (как команда): «не упусти свою профессию». Адрес и репозиторий прежние.
+
+Актобе — центр Актюбинской области, добавлен как шестой город. Цифры показываются только для проб Актобе
+(поле `cities` у фактов в `config.js`), аренда в расчёте «здесь и в Астане» — своя (`costs.stayByCity`).
+
+| Что | Цифра | Источник, дата |
+|---|---|---|
+| Средняя зарплата, Актюбинская обл. | 442 010 ₸, +10,2% за год | Бюро нацстатистики, Q3 2026, через [Nur.kz](https://www.nur.kz/nurfin/economy/2466368-v-kazahstane-obnovili-srednyuyu-zarplatu-ee-rost-sela-inflyaciya/) и [mgorod.kz](https://mgorod.kz/news/395-138-tenge-sostavila-srednyaya-zarplata-v-zko) |
+| Для сравнения: по Казахстану | 463 834 ₸ | Q3 2026, [liter.kz](https://liter.kz/v-kazakhstane-uvelichilas-zarabotnaia-plata-v-selskom-khoziaistve-i-stroitelstve-1796800877/) |
+| Аренда 1-комнатной, Актобе | ~135 000 ₸ (разброс по объявлениям 100–250 тыс.) | Krisha.kz, 25.11.2026, через [Finratings.kz](https://finratings.kz/news/17804-arenda-kvartir-v-kazakhstane-podeshevela-gde-silnee-vsego-upali-tseny-v-noiabre/) |
+
+Отрасли, по которым сделаны 5 демо-проб (все организации и сотрудники вымышлены, `is_demo = true`):
+нефтегаз, чёрная металлургия (ферросплавы), медицина, IT, транспорт и логистика. Основа — материалы
+акимата и прессы о базовых отраслях агломерации Актобе: нефтедобыча, чёрная металлургия, машиностроение,
+химия, сельское хозяйство, транспорт ([gov.kz](https://www.gov.kz/memleket/entities/aktobe-ekonomika?lang=ru),
+[Kapital.kz](https://kapital.kz/economic/156613/v-aktyubinskoj-aglomeracii-sozdadut-shest-promyshlennyh-klasterov.html),
+[Казправда](https://kazpravda.kz/n/narashchivaya-potentsial-razvitiya/)).
+
+Перед запуском в Актобе: заменить демо-пробы на настоящие организации и сверить цифры на stat.gov.kz.

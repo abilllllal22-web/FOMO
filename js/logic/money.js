@@ -74,3 +74,14 @@ export function compareStayLeave(org, costs) {
     leave: column(leaveSalary, costs.leave)
   };
 }
+
+// Факты для выбранного города: без поля cities — для всех.
+export function factsForCity(facts, city) {
+  return (facts || []).filter((fact) => !fact.cities || fact.cities.includes(city));
+}
+
+// Расходы с поправкой на город: stayByCity[city] перекрывает stay.
+export function costsForCity(costs, city) {
+  const own = costs.stayByCity && costs.stayByCity[city];
+  return own ? { ...costs, stay: { ...costs.stay, ...own } } : costs;
+}

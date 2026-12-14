@@ -84,7 +84,7 @@ export function drawPassport(nick, submissions, lang) {
   ctx.fillText(t('passport.heading'), 230, 190);
   ctx.font = '400 36px ' + FONT;
   ctx.fillStyle = COLORS.muted;
-  ctx.fillText('Bir Kun', 232, 240);
+  ctx.fillText('FOMO', 232, 240);
 
   ctx.fillStyle = COLORS.copperText;
   ctx.font = '700 52px ' + FONT;
@@ -122,7 +122,7 @@ export function drawPassport(nick, submissions, lang) {
 export async function sharePassport(nick, submissions, lang) {
   const canvas = drawPassport(nick, submissions, lang);
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-  const file = new File([blob], 'bir-kun-passport.png', { type: 'image/png' });
+  const file = new File([blob], 'fomo-passport.png', { type: 'image/png' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: t('passport.heading') });
@@ -133,7 +133,7 @@ export async function sharePassport(nick, submissions, lang) {
   }
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = 'bir-kun-passport.png';
+  link.download = 'fomo-passport.png';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 }

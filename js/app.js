@@ -1,4 +1,4 @@
-// Bir Kun — экраны школьника. Одностраничный сайт на hash-роутинге:
+// FOMO — экраны школьника. Одностраничный сайт на hash-роутинге:
 // #/home, #/search, #/saved, #/my, #/profile, #/org/:id, #/task/:id, #/city, #/lang, #/age,
 // #/login, #/signup, #/forgot, #/newpass, #/team, #/privacy.
 
@@ -11,7 +11,7 @@ import { generateToken, isValidToken } from './logic/token.js';
 import { findPersonalData } from './logic/pii.js';
 import { getLadderState, pickSubmission } from './logic/ladder.js';
 import { emptyProfile, updateProfile, recommend, hasRatings } from './logic/recommend.js';
-import { formatSalary, formatNumber, buildContextLine, compareStayLeave } from './logic/money.js';
+import { formatSalary, formatNumber, buildContextLine, compareStayLeave, factsForCity, costsForCity } from './logic/money.js';
 import { searchOrgs } from './logic/search.js';
 import { getItem, setItem, removeItem } from './store.js';
 import * as auth from './auth.js';
@@ -438,7 +438,8 @@ function nextStepBlock(org, state) {
 }
 
 function compareView(org) {
-  const result = compareStayLeave(org, CONFIG.costs);
+  const costs = costsForCity(CONFIG.costs, org.city);
+  const result = compareStayLeave(org, costs);
   if (result.stay.salary === null) return null;
   const column = (title, data, costs) => {
     const box = el('div', {}, el('strong', {}, title));
@@ -457,15 +458,15 @@ function compareView(org) {
   const sources = [];
   for (const side of ['stay', 'leave']) {
     for (const item of ['rent', 'transport']) {
-      const fact = CONFIG.costs[side][item];
+      const fact = costs[side][item];
       if (fact && fact.source && !sources.includes(fact.source + ', ' + fact.date)) sources.push(fact.source + ', ' + fact.date);
     }
   }
   return el('div', { class: 'card' },
     el('h2', { style: 'margin-top:0' }, t('calc.title')),
     el('div', { class: 'compare' },
-      column(t('calc.stay', { city: cityName(org.city) }), result.stay, CONFIG.costs.stay),
-      column(t('calc.leave'), result.leave, CONFIG.costs.leave)
+      column(t('calc.stay', { city: cityName(org.city) }), result.stay, costs.stay),
+      column(t('calc.leave'), result.leave, costs.leave)
     ),
     el('p', { class: 'context' }, t('calc.note')),
     sources.length ? el('p', { class: 'context' }, t('common.sources'), ' ', sources.join('; ')) : null
@@ -535,7 +536,7 @@ async function renderOrg(id) {
   }
 
   const salary = formatSalary(org.salary_min, org.salary_max);
-  const context = buildContextLine(CONFIG.facts, getLang());
+  const context = buildContextLine(factsForCity(CONFIG.facts, org.city), getLang());
   const facts = el('ul', { class: 'facts' },
     el('li', {}, icon('person'), el('span', {}, el('strong', {}, t('org.who')), ' ', localized(org, 'worker'))),
     el('li', {}, icon('ladder'), el('span', {}, el('strong', {}, t('org.path')), ' ', localized(org, 'path')))
