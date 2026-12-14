@@ -66,11 +66,26 @@ function redirectUrl() {
   return encodeURIComponent(location.origin + '/');
 }
 
-// Регистрация. Если в проекте включено подтверждение почты — сессии ещё нет, ждём письма.
+// Регистрация без письма: аккаунт создаёт функция базы register_account (сразу подтверждённым),
+// затем обычный вход. Встроенная почта Supabase слишком медленная и с лимитом писем в час.
 export async function signUp(email, password) {
-  const data = await authRequest('signup?redirect_to=' + redirectUrl(), { email, password });
-  if (data.access_token) { saveSession(data); return { needsConfirm: false }; }
-  return { needsConfirm: true };
+  let response;
+  try {
+    response = await fetch(CONFIG.supabaseUrl + '/rest/v1/rpc/register_account', {
+      method: 'POST',
+      headers: { apikey: CONFIG.supabaseKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_email: email, p_password: password })
+    });
+  } catch (error) {
+    throw authError('network');
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const known = ['invalid_email', 'weak_password', 'rate_limited', 'user_already_exists'];
+    throw authError(known.includes(data.message) ? data.message : 'server');
+  }
+  await signIn(email, password);
+  return { needsConfirm: false };
 }
 
 export async function signIn(email, password) {
@@ -126,19 +141,29 @@ export async function consumeRedirect() {
   return params.get('type');
 }
 
+// Коды ошибок базы, которые показываем человеку понятным текстом.
+const DB_ERRORS = ['personal_data', 'contacts', 'rate_limited', 'forbidden', 'invalid', 'no_profile', 'not_signed_in'];
+
 // Запрос к таблицам/функциям от имени вошедшего пользователя.
-async function userRest(path, options) {
+export async function userRest(path, options = {}) {
   const token = await accessToken();
   if (!token) throw authError('invalid_grant');
   const headers = { apikey: CONFIG.supabaseKey, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
   if (options.prefer) headers.Prefer = options.prefer;
+  if (options.contentType) headers['Content-Type'] = options.contentType;
+  const body = options.raw || (options.body ? JSON.stringify(options.body) : undefined);
   let response;
   try {
-    response = await fetch(CONFIG.supabaseUrl + path, { method: options.method || 'GET', headers, body: options.body ? JSON.stringify(options.body) : undefined });
+    response = await fetch(CONFIG.supabaseUrl + path, { method: options.method || 'GET', headers, body });
   } catch (error) {
     throw authError('network');
   }
-  if (!response.ok) throw authError('server');
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    if (data.code === '23505') throw authError('nick_taken');          // такой ник уже есть
+    if (data.code === '23514' || data.code === '22P02') throw authError('invalid');
+    throw authError(DB_ERRORS.includes(data.message) ? data.message : 'server');
+  }
   const text = await response.text();
   return text ? JSON.parse(text) : null;
 }

@@ -7,6 +7,7 @@ import { el, icon, notice, toast, copyText } from './ui.js';
 import { getItem, setItem, removeItem, onChange } from './store.js';
 import * as auth from './auth.js';
 import * as api from './api.js';
+import * as social from './social.js';
 import { formatRecoveryCode, parseRecoveryCode, generateToken } from './logic/token.js';
 import { generateNick } from './logic/nick.js';
 import { mergeState } from './logic/account.js';
@@ -163,11 +164,14 @@ export function renderProfile() {
       el('p', {}, t('acc.signed_in'), ' ', el('strong', {}, user.email)),
       el('p', { class: 'small muted row' }, icon('check', null, 'icon-sm'), t('acc.synced')),
       el('div', { class: 'row' },
-        el('button', { class: 'btn btn-quiet', onclick: async () => { await auth.signOut(); toast(t('acc.signed_out')); ctx.route(); } }, icon('logout'), t('acc.sign_out')),
+        el('button', { class: 'btn btn-quiet', onclick: async () => { await auth.signOut(); social.forgetProfile(); toast(t('acc.signed_out')); location.hash = '#/home'; } }, icon('logout'), t('acc.sign_out')),
         el('button', { class: 'btn btn-danger', onclick: async () => {
           if (!confirm(t('acc.delete_confirm'))) return;
           try {
+            const profile = await social.myProfile(true).catch(() => null);
+            if (profile && profile.avatar_path) await social.deleteAvatar(profile.avatar_path);
             await auth.deleteAccount();
+            social.forgetProfile();
             for (const key of ['bk_token', 'bk_profile', 'bk_listened', 'bk_favorites', 'bk_my_cache', 'bk_has_subs']) removeItem(key);
             setItem('bk_token', generateToken());
             ctx.resetMy();
@@ -201,12 +205,13 @@ export function renderProfile() {
     segmented([['14-15', '14–15'], ['16-17', '16–17']], getItem('bk_age'), (value) => { setItem('bk_age', value); ctx.route(); }, t('age.title')));
 
   const links = el('ul', { class: 'list-plain' });
-  for (const [href, iconId, key] of [['#/privacy', 'lock', 'nav.privacy'], ['#/team', 'group', 'nav.team'], ['/coordinator.html', 'person', 'nav.coordinator']]) {
+  for (const [href, iconId, key] of [['#/saved', 'bookmark', 'tab.saved'], ['#/privacy', 'lock', 'nav.privacy'], ['#/team', 'group', 'nav.team'], ['/coordinator.html', 'person', 'nav.coordinator']]) {
     links.append(el('li', {}, el('a', { href }, icon(iconId), t(key), el('span', { class: 'end' }, icon('next', null, 'icon-sm')))));
   }
 
   return el('section', {},
-    el('h1', {}, t('profile.title')),
+    user ? el('a', { href: '#/profile', class: 'btn btn-quiet btn-sm' }, icon('back', null, 'icon-sm'), t('common.back')) : null,
+    el('h1', { style: 'margin-top:12px' }, user ? t('set.title') : t('profile.title')),
     el('p', { class: 'row' }, icon('person'), el('span', {}, t('age.your_nick'), ' ', el('strong', {}, getItem('bk_nick')))),
     account, settings, recoveryBlock(), deleteBlock(),
     el('div', { class: 'card' }, links));
@@ -249,11 +254,13 @@ export function renderLogin() {
     submitText: t('acc.sign_in'),
     onSubmit: async () => {
       await auth.signIn(email.value.trim(), password.value);
+      social.forgetProfile();
       await syncAccount();
       ctx.resetMy();
       ctx.updateHeader();
       toast(t('acc.welcome'));
-      location.hash = '#/home';
+      const profile = await social.myProfile().catch(() => null);
+      location.hash = profile ? '#/profile' : '#/setup';
     },
     footer: el('p', { class: 'row', style: 'margin-top:16px;flex-wrap:wrap' },
       el('a', { href: '#/signup' }, t('acc.no_account')), el('a', { href: '#/forgot' }, t('acc.forgot')))
@@ -276,14 +283,13 @@ export function renderSignup() {
     onSubmit: async (message) => {
       if (!consent.checked) { message.append(notice('error', t('consent.required_acc'))); return; }
       if (password.value.length < 8) { message.append(notice('error', t('auth.error.weak_password'))); return; }
-      const result = await auth.signUp(email.value.trim(), password.value);
-      if (result.needsConfirm) {
-        message.append(notice('ok', t('acc.check_email')));
-      } else {
-        await syncAccount();
-        toast(t('acc.welcome'));
-        location.hash = '#/home';
-      }
+      await auth.signUp(email.value.trim(), password.value);
+      social.forgetProfile();
+      await syncAccount();
+      ctx.resetMy();
+      ctx.updateHeader();
+      toast(t('acc.welcome'));
+      location.hash = '#/setup';
     },
     footer: el('p', { style: 'margin-top:16px' }, el('a', { href: '#/login' }, t('acc.have_account')))
   });

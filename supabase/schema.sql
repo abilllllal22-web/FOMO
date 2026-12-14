@@ -458,3 +458,409 @@ revoke execute on function public.merge_tokens(text, text) from public, anon;
 revoke execute on function public.delete_my_account() from public, anon;
 grant execute on function public.merge_tokens(text, text) to authenticated;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- =====================================================================
+-- ВЕРСИЯ 4: регистрация без письма, профиль-портфолио, сообщества, менторы
+-- =====================================================================
+
+-- ---------- 1. Регистрация без подтверждения почты ----------
+-- Встроенная почта Supabase отправляет лишь несколько писем в час, и регистрация «застревала».
+-- Аккаунт создаём сами, сразу подтверждённым. Защита от ботов: не больше 5 регистраций в час с одного IP
+-- (храним только хэш IP и только сутки).
+create table if not exists public.signup_log (
+  ip_hash text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists signup_log_ip on public.signup_log (ip_hash, created_at);
+alter table public.signup_log enable row level security;
+revoke all on public.signup_log from anon, authenticated;
+
+create or replace function public.register_account(p_email text, p_password text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text := lower(trim(p_email));
+  v_id uuid := gen_random_uuid();
+  v_ip text;
+begin
+  if v_email is null or length(v_email) > 254 or v_email !~ '^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$' then
+    raise exception 'invalid_email';
+  end if;
+  if p_password is null or length(p_password) < 8 or length(p_password) > 72 then
+    raise exception 'weak_password';
+  end if;
+  v_ip := encode(extensions.digest(coalesce(nullif(split_part(
+    current_setting('request.headers', true)::json->>'x-forwarded-for', ',', 1), ''), 'none'), 'sha256'), 'hex');
+  if (select count(*) from public.signup_log where ip_hash = v_ip and created_at > now() - interval '1 hour') >= 5 then
+    raise exception 'rate_limited';
+  end if;
+  if exists (select 1 from auth.users where lower(email) = v_email) then
+    raise exception 'user_already_exists';
+  end if;
+  insert into public.signup_log (ip_hash) values (v_ip);
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+      raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+      confirmation_token, recovery_token, email_change_token_new, email_change)
+  values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email,
+      extensions.crypt(p_password, extensions.gen_salt('bf')), now(),
+      '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now(), '', '', '', '');
+  insert into auth.identities (id, provider_id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  values (gen_random_uuid(), v_id::text, v_id,
+      jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true),
+      'email', now(), now(), now());
+end $$;
+revoke all on function public.register_account(text, text) from public;
+grant execute on function public.register_account(text, text) to anon, authenticated;
+
+-- Контакты в сообществах запрещены: почта, телефоны, мессенджеры (чтобы взрослые не уводили детей в личку).
+create or replace function public.has_contacts(p_text text)
+returns boolean language sql immutable set search_path = '' as $$
+  select p_text is not null and (
+    p_text ~* '[^\s@/]+@[^\s@]+\.[a-zа-я]{2,}'
+    or regexp_replace(p_text, '[\s().+-]', '', 'g') ~ '\d{10,}'
+    or p_text ~* '(t\.me/|telegram\.(me|org)/|wa\.me|whatsapp\.com|instagram\.com|instagr\.am|snapchat\.com|vk\.com/(im|write))')
+$$;
+revoke execute on function public.has_contacts(text) from public, anon, authenticated;
+
+-- ---------- 2. Профиль: ник, аватар, «о себе», интересы ----------
+create table if not exists public.profiles (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  nick text not null check (nick ~ '^[A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі0-9_.-]{3,24}$'),
+  avatar_path text check (avatar_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(webp|jpg|png)$'),
+  avatar_color smallint not null default 0 check (avatar_color between 0 and 7),
+  bio text not null default '' check (char_length(bio) <= 300),
+  goal text not null default '' check (char_length(goal) <= 120),
+  city text check (city ~ '^[a-z_-]{2,30}$'),
+  interests text[] not null default '{}' check (interests <@ array['medicine','mining','tech','energy','construction',
+    'transport','education','it','service','agro','creative','public']),
+  show_portfolio boolean not null default true,
+  mentor_status text not null default 'none' check (mentor_status in ('none','pending','approved','rejected')),
+  mentor_org text not null default '' check (char_length(mentor_org) <= 120),
+  mentor_position text not null default '' check (char_length(mentor_position) <= 80),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists profiles_nick_unique on public.profiles (lower(nick));
+alter table public.profiles enable row level security;
+drop policy if exists profiles_read on public.profiles;
+create policy profiles_read on public.profiles for select to authenticated using (true);
+drop policy if exists profiles_insert on public.profiles;
+create policy profiles_insert on public.profiles for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists profiles_update on public.profiles;
+create policy profiles_update on public.profiles for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+revoke all on public.profiles from anon, authenticated;
+grant select on public.profiles to authenticated;
+-- статус ментора сам себе не поставишь: эти колонки меняют только функции ниже
+grant insert (user_id, nick, avatar_path, avatar_color, bio, goal, city, interests, show_portfolio) on public.profiles to authenticated;
+grant update (nick, avatar_path, avatar_color, bio, goal, city, interests, show_portfolio) on public.profiles to authenticated;
+
+create or replace function public.profiles_guard()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if public.has_personal_data(new.nick) or public.has_personal_data(new.bio) or public.has_personal_data(new.goal) then
+    raise exception 'personal_data';
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists profiles_guard on public.profiles;
+create trigger profiles_guard before insert or update on public.profiles for each row execute function public.profiles_guard();
+revoke execute on function public.profiles_guard() from public, anon, authenticated;
+
+create or replace function public.is_mentor(p_user uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.profiles where user_id = p_user and mentor_status = 'approved');
+$$;
+revoke execute on function public.is_mentor(uuid) from public, anon;
+grant execute on function public.is_mentor(uuid) to authenticated;
+
+-- Заявка «Я работаю в организации и хочу быть наставником». Проверяет координатор.
+create or replace function public.request_mentor(p_org text, p_position text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'not_signed_in'; end if;
+  if char_length(trim(coalesce(p_org, ''))) not between 2 and 120
+     or char_length(trim(coalesce(p_position, ''))) not between 2 and 80 then
+    raise exception 'invalid';
+  end if;
+  if public.has_contacts(p_org) or public.has_contacts(p_position) then raise exception 'contacts'; end if;
+  update public.profiles set mentor_status = 'pending', mentor_org = trim(p_org), mentor_position = trim(p_position)
+  where user_id = auth.uid();
+  if not found then raise exception 'no_profile'; end if;
+end $$;
+revoke execute on function public.request_mentor(text, text) from public, anon;
+grant execute on function public.request_mentor(text, text) to authenticated;
+
+-- Координатор одобряет / отклоняет наставника или убирает аватар.
+create or replace function public.set_mentor_status(p_user uuid, p_status text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_coordinator() then raise exception 'forbidden'; end if;
+  if p_status not in ('none','pending','approved','rejected') then raise exception 'invalid'; end if;
+  update public.profiles set mentor_status = p_status where user_id = p_user;
+end $$;
+create or replace function public.clear_avatar(p_user uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_coordinator() then raise exception 'forbidden'; end if;
+  update public.profiles set avatar_path = null where user_id = p_user;
+end $$;
+revoke execute on function public.set_mentor_status(uuid, text) from public, anon;
+revoke execute on function public.clear_avatar(uuid) from public, anon;
+grant execute on function public.set_mentor_status(uuid, text) to authenticated;
+grant execute on function public.clear_avatar(uuid) to authenticated;
+
+-- ---------- 3. Портфолио ----------
+-- Ответы удаляются через 30 дней, а портфолио должно жить, пока его не удалит сам владелец.
+-- Поэтому итог каждой пробы копируется сюда (без текста ответа: только что за проба и чем закончилась).
+create table if not exists public.portfolio_items (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  submission_id uuid not null,
+  org_id uuid references public.orgs (id) on delete set null,
+  interest text not null,
+  org_name_kk text not null,
+  org_name_ru text not null,
+  step text not null check (step in ('try','feedback','visit')),
+  advice_quote text check (char_length(advice_quote) <= 160),
+  reflection text,
+  rating smallint,
+  done_at timestamptz not null,
+  primary key (user_id, submission_id)
+);
+alter table public.portfolio_items enable row level security;
+drop policy if exists portfolio_own on public.portfolio_items;
+create policy portfolio_own on public.portfolio_items for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists portfolio_delete on public.portfolio_items;
+create policy portfolio_delete on public.portfolio_items for delete to authenticated using (user_id = (select auth.uid()));
+revoke all on public.portfolio_items from anon, authenticated;
+grant select, delete on public.portfolio_items to authenticated;
+
+-- Переносит свежие итоги проб (по токену аккаунта) в портфолио. Вызывается при входе и открытии профиля.
+create or replace function public.sync_portfolio()
+returns integer language plpgsql security definer set search_path = '' as $$
+declare v_token text; v_count integer;
+begin
+  if auth.uid() is null then raise exception 'not_signed_in'; end if;
+  select token into v_token from public.accounts where user_id = auth.uid();
+  if v_token is null then return 0; end if;
+  insert into public.portfolio_items (user_id, submission_id, org_id, interest, org_name_kk, org_name_ru, step,
+      advice_quote, reflection, rating, done_at)
+  select auth.uid(), s.id, s.org_id, o.interest, o.name_kk, o.name_ru,
+      case when s.visited then 'visit' when s.status = 'feedback_ready' then 'feedback' else 'try' end,
+      s.advice_quote, s.reflection, s.rating, s.created_at
+  from public.submissions s join public.orgs o on o.id = s.org_id
+  where s.token_hash = public.token_hash(v_token)
+  on conflict (user_id, submission_id) do update set step = excluded.step, advice_quote = excluded.advice_quote,
+      reflection = excluded.reflection, rating = excluded.rating;
+  get diagnostics v_count = row_count;
+  return v_count;
+end $$;
+revoke execute on function public.sync_portfolio() from public, anon;
+grant execute on function public.sync_portfolio() to authenticated;
+
+-- ---------- 4. Сообщества ----------
+-- sphere — 12 официальных сообществ по сферам; mentor — сообщество, которое создал одобренный наставник.
+create table if not exists public.communities (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('sphere','mentor')),
+  interest text not null check (interest in ('medicine','mining','tech','energy','construction','transport',
+    'education','it','service','agro','creative','public')),
+  city text check (city ~ '^[a-z_-]{2,30}$'),
+  title text check (char_length(title) between 3 and 80),
+  description text not null default '' check (char_length(description) <= 500),
+  owner_id uuid references public.profiles (user_id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists communities_sphere_unique on public.communities (interest) where kind = 'sphere';
+
+create table if not exists public.community_members (
+  community_id uuid not null references public.communities (id) on delete cascade,
+  user_id uuid not null references public.profiles (user_id) on delete cascade,
+  joined_at timestamptz not null default now(),
+  primary key (community_id, user_id)
+);
+create index if not exists community_members_user on public.community_members (user_id);
+
+create table if not exists public.posts (
+  id uuid primary key default gen_random_uuid(),
+  community_id uuid not null references public.communities (id) on delete cascade,
+  author_id uuid not null references public.profiles (user_id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 2000),
+  link_url text check (char_length(link_url) between 12 and 500 and link_url ~ '^https://[^\s<>"]+$'),
+  pinned boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists posts_feed on public.posts (community_id, created_at desc);
+create index if not exists posts_author on public.posts (author_id, created_at desc);
+
+create table if not exists public.post_reports (
+  post_id uuid not null references public.posts (id) on delete cascade,
+  reporter_id uuid not null references auth.users (id) on delete cascade,
+  reason text not null check (reason in ('spam','rude','contacts','danger','other')),
+  created_at timestamptz not null default now(),
+  primary key (post_id, reporter_id)
+);
+
+alter table public.communities enable row level security;
+alter table public.community_members enable row level security;
+alter table public.posts enable row level security;
+alter table public.post_reports enable row level security;
+revoke all on public.communities, public.community_members, public.posts, public.post_reports from anon, authenticated;
+
+drop policy if exists communities_read on public.communities;
+create policy communities_read on public.communities for select to authenticated using (true);
+drop policy if exists communities_create on public.communities;
+create policy communities_create on public.communities for insert to authenticated
+  with check (kind = 'mentor' and owner_id = (select auth.uid()) and public.is_mentor((select auth.uid()))
+    and (select count(*) from public.communities c where c.owner_id = (select auth.uid())) < 3);
+drop policy if exists communities_edit on public.communities;
+create policy communities_edit on public.communities for update to authenticated
+  using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+drop policy if exists communities_delete on public.communities;
+create policy communities_delete on public.communities for delete to authenticated
+  using (kind = 'mentor' and (owner_id = (select auth.uid()) or public.is_coordinator()));
+grant select, delete on public.communities to authenticated;
+grant insert (kind, interest, city, title, description, owner_id) on public.communities to authenticated;
+grant update (title, description, city) on public.communities to authenticated;
+
+drop policy if exists members_read on public.community_members;
+create policy members_read on public.community_members for select to authenticated using (true);
+drop policy if exists members_join on public.community_members;
+create policy members_join on public.community_members for insert to authenticated with check (user_id = (select auth.uid()));
+drop policy if exists members_leave on public.community_members;
+create policy members_leave on public.community_members for delete to authenticated using (user_id = (select auth.uid()));
+grant select, insert, delete on public.community_members to authenticated;
+
+drop policy if exists posts_read on public.posts;
+create policy posts_read on public.posts for select to authenticated using (true);
+drop policy if exists posts_write on public.posts;
+create policy posts_write on public.posts for insert to authenticated
+  with check (author_id = (select auth.uid()) and exists (select 1 from public.community_members m
+    where m.community_id = posts.community_id and m.user_id = (select auth.uid())));
+drop policy if exists posts_delete on public.posts;
+create policy posts_delete on public.posts for delete to authenticated
+  using (author_id = (select auth.uid()) or public.is_coordinator()
+    or exists (select 1 from public.communities c where c.id = posts.community_id and c.owner_id = (select auth.uid())));
+grant select, delete on public.posts to authenticated;
+grant insert (community_id, author_id, body, link_url) on public.posts to authenticated;
+
+drop policy if exists reports_create on public.post_reports;
+create policy reports_create on public.post_reports for insert to authenticated with check (reporter_id = (select auth.uid()));
+drop policy if exists reports_coord on public.post_reports;
+create policy reports_coord on public.post_reports for select to authenticated using (public.is_coordinator());
+drop policy if exists reports_coord_delete on public.post_reports;
+create policy reports_coord_delete on public.post_reports for delete to authenticated using (public.is_coordinator());
+grant select, insert, delete on public.post_reports to authenticated;
+
+-- Сообщения: без контактов, не чаще 15 за 10 минут, закреп ставит только владелец через функцию.
+create or replace function public.posts_guard()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.created_at := now();
+  new.pinned := false;
+  if public.has_contacts(new.body) or public.has_contacts(new.link_url) then raise exception 'contacts'; end if;
+  if (select count(*) from public.posts where author_id = new.author_id and created_at > now() - interval '10 minutes') >= 15 then
+    raise exception 'rate_limited';
+  end if;
+  return new;
+end $$;
+drop trigger if exists posts_guard on public.posts;
+create trigger posts_guard before insert on public.posts for each row execute function public.posts_guard();
+revoke execute on function public.posts_guard() from public, anon, authenticated;
+
+create or replace function public.communities_guard()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if public.has_contacts(new.title) or public.has_contacts(new.description) then raise exception 'contacts'; end if;
+  return new;
+end $$;
+drop trigger if exists communities_guard on public.communities;
+create trigger communities_guard before insert or update on public.communities for each row execute function public.communities_guard();
+revoke execute on function public.communities_guard() from public, anon, authenticated;
+
+create or replace function public.toggle_pin(p_post uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare v_pinned boolean;
+begin
+  if not (public.is_coordinator() or exists (select 1 from public.posts p join public.communities c on c.id = p.community_id
+      where p.id = p_post and c.owner_id = auth.uid())) then
+    raise exception 'forbidden';
+  end if;
+  update public.posts set pinned = not pinned where id = p_post returning pinned into v_pinned;
+  return v_pinned;
+end $$;
+revoke execute on function public.toggle_pin(uuid) from public, anon;
+grant execute on function public.toggle_pin(uuid) to authenticated;
+
+-- Список сообществ с числом участников и активностью.
+create or replace function public.list_communities()
+returns table (id uuid, kind text, interest text, city text, title text, description text, owner_id uuid,
+  owner_nick text, owner_org text, members bigint, posts_week bigint, last_post_at timestamptz, is_member boolean)
+language sql stable security invoker set search_path = '' as $$
+  select c.id, c.kind, c.interest, c.city, c.title, c.description, c.owner_id, p.nick, p.mentor_org,
+    (select count(*) from public.community_members m where m.community_id = c.id),
+    (select count(*) from public.posts x where x.community_id = c.id and x.created_at > now() - interval '7 days'),
+    (select max(x.created_at) from public.posts x where x.community_id = c.id),
+    exists (select 1 from public.community_members m where m.community_id = c.id and m.user_id = auth.uid())
+  from public.communities c left join public.profiles p on p.user_id = c.owner_id
+  order by c.kind desc, c.created_at;
+$$;
+revoke execute on function public.list_communities() from public, anon;
+grant execute on function public.list_communities() to authenticated;
+
+-- Публичная страница профиля: ник, аватар, «о себе», и — если владелец разрешил — пробы.
+create or replace function public.public_profile(p_user uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v public.profiles; v_items jsonb := '[]'::jsonb;
+begin
+  if auth.uid() is null then raise exception 'not_signed_in'; end if;
+  select * into v from public.profiles where user_id = p_user;
+  if not found then return null; end if;
+  if v.show_portfolio or p_user = auth.uid() then
+    select coalesce(jsonb_agg(jsonb_build_object('interest', i.interest, 'org_name_kk', i.org_name_kk,
+        'org_name_ru', i.org_name_ru, 'step', i.step, 'advice_quote', i.advice_quote, 'done_at', i.done_at)
+        order by i.done_at desc), '[]'::jsonb)
+      into v_items from public.portfolio_items i where i.user_id = p_user;
+  end if;
+  return jsonb_build_object('user_id', v.user_id, 'nick', v.nick, 'avatar_path', v.avatar_path,
+    'avatar_color', v.avatar_color, 'bio', v.bio, 'goal', v.goal, 'city', v.city, 'interests', v.interests,
+    'mentor', v.mentor_status = 'approved', 'mentor_org', case when v.mentor_status = 'approved' then v.mentor_org end,
+    'mentor_position', case when v.mentor_status = 'approved' then v.mentor_position end,
+    'show_portfolio', v.show_portfolio, 'items', v_items, 'since', v.created_at,
+    'posts', (select count(*) from public.posts where author_id = p_user));
+end $$;
+revoke execute on function public.public_profile(uuid) from public, anon;
+grant execute on function public.public_profile(uuid) to authenticated;
+
+-- 12 официальных сообществ по сферам.
+insert into public.communities (kind, interest)
+select 'sphere', unnest(array['medicine','mining','tech','energy','construction','transport','education','it',
+  'service','agro','creative','public'])
+on conflict do nothing;
+
+-- ---------- 5. Аватары ----------
+-- Публичное хранилище: файл читается по прямой ссылке, списка файлов нет. Загрузить можно только в свою папку.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 524288, array['image/webp','image/jpeg','image/png'])
+on conflict (id) do nothing;
+drop policy if exists fomo_avatar_select on storage.objects;
+create policy fomo_avatar_select on storage.objects for select to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists fomo_avatar_insert on storage.objects;
+create policy fomo_avatar_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists fomo_avatar_delete on storage.objects;
+create policy fomo_avatar_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and ((storage.foldername(name))[1] = (select auth.uid())::text or public.is_coordinator()));
+
+-- ---------- 6. Чистка ----------
+create or replace function public.purge_old_submissions()
+returns integer language plpgsql security definer set search_path = public as $$
+declare v_count integer;
+begin
+  delete from submissions where updated_at < now() - interval '30 days';
+  get diagnostics v_count = row_count;
+  delete from signup_log where created_at < now() - interval '1 day';
+  return v_count;
+end $$;
+revoke execute on function public.purge_old_submissions() from public, anon, authenticated;

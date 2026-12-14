@@ -1,6 +1,7 @@
 // FOMO — экраны школьника. Одностраничный сайт на hash-роутинге:
 // #/home, #/search, #/saved, #/my, #/profile, #/org/:id, #/task/:id, #/city, #/lang, #/age,
-// #/login, #/signup, #/forgot, #/newpass, #/team, #/privacy.
+// #/login, #/signup, #/forgot, #/newpass, #/team, #/privacy, #/settings.
+// Профиль-портфолио и сообщества — в community-ui.js: #/setup, #/u/:id, #/community, #/c/:id, #/mentor, #/new-community.
 
 import { CONFIG } from '../config.js';
 import { loadLang, t, getLang, pick } from './i18n.js';
@@ -15,6 +16,7 @@ import { formatSalary, formatNumber, buildContextLine, compareStayLeave, factsFo
 import { searchOrgs } from './logic/search.js';
 import { getItem, setItem, removeItem } from './store.js';
 import * as auth from './auth.js';
+import { setupCommunity, renderSetup, renderPortfolio, renderPublicProfile, renderCommunities, renderCommunity, renderMentor, renderNewCommunity } from './community-ui.js';
 import { setupAccount, applyTheme, currentThemeMode, syncAccount, renderProfile, renderLogin, renderSignup, renderForgot, renderNewPassword } from './account-ui.js';
 
 // 12 сфер: от горного дела и энергетики (основа экономики области Ұлытау) до IT и творчества.
@@ -297,6 +299,10 @@ async function renderHome() {
     steps.append(el('li', {}, icon('s-' + step), el('span', {}, el('strong', {}, t('step.' + step)), ' — ', t('welcome.' + step))));
   }
   section.append(el('div', { class: 'card' }, el('h2', { style: 'margin-top:0' }, t('home.how')), steps, el('p', { class: 'small muted', style: 'margin:0' }, t('welcome.no_pressure'))));
+
+  section.append(el('a', { class: 'card linked-row', href: '#/community' },
+    icon('chat'), el('span', {}, el('strong', { style: 'display:block' }, t('home.community_title')), el('span', { class: 'small muted' }, t('home.community_text'))),
+    el('span', { class: 'end' }, icon('next', null, 'icon-sm'))));
 
   if (!auth.currentUser()) {
     section.append(el('div', { class: 'card' },
@@ -822,7 +828,7 @@ function renderTeam() {
 // ---------- Экран: какие данные мы храним ----------
 function renderPrivacy() {
   const list = el('ul', {});
-  for (const key of ['keep', 'never', 'account', 'where', 'delete', 'visit']) list.append(el('li', {}, t('privacy.' + key)));
+  for (const key of ['keep', 'never', 'account', 'community', 'where', 'delete', 'visit']) list.append(el('li', {}, t('privacy.' + key)));
   return el('section', {}, el('h1', {}, t('privacy.title')), list);
 }
 
@@ -843,7 +849,14 @@ const SCREENS = {
   org: renderOrg,
   task: renderTask,
   my: renderMy,
-  profile: renderProfile,
+  profile: () => (auth.currentUser() ? renderPortfolio() : renderProfile()),
+  settings: renderProfile,
+  setup: renderSetup,
+  u: renderPublicProfile,
+  community: (param, params) => renderCommunities(params),
+  c: renderCommunity,
+  mentor: renderMentor,
+  'new-community': renderNewCommunity,
   login: renderLogin,
   signup: renderSignup,
   forgot: renderForgot,
@@ -853,8 +866,9 @@ const SCREENS = {
 };
 
 // Какая вкладка нижней панели подсвечена для каждого экрана.
-const TAB_OF = { home: 'home', search: 'search', list: 'search', interest: 'search', org: 'search', task: 'search', saved: 'saved', my: 'my',
-  profile: 'profile', login: 'profile', signup: 'profile', forgot: 'profile', newpass: 'profile', team: 'profile', privacy: 'profile', city: 'home' };
+const TAB_OF = { home: 'home', search: 'search', list: 'search', interest: 'search', org: 'search', task: 'search', saved: 'profile', my: 'my',
+  community: 'community', c: 'community', mentor: 'community', 'new-community': 'community',
+  settings: 'profile', setup: 'profile', u: 'profile', profile: 'profile', login: 'profile', signup: 'profile', forgot: 'profile', newpass: 'profile', team: 'profile', privacy: 'profile', city: 'home' };
 
 // Куда вести, если адрес пустой: на первый незаполненный шаг знакомства.
 function defaultScreen() {
@@ -946,6 +960,7 @@ async function start() {
   await loadLang(getItem('bk_lang', 'ru'));
   ensureIdentity();
   setupAccount({ route, updateHeader, resetMy: () => { mySubs = []; myLoaded = false; } });
+  setupCommunity({ route, sharePassport: async () => { await ensureMy(true); return sharePassport(); } });
   // Возврат по ссылке из письма (подтверждение почты или сброс пароля).
   const redirectType = await auth.consumeRedirect().catch(() => null);
   if (redirectType === 'recovery') location.hash = '#/newpass';

@@ -1,4 +1,4 @@
-// FOMO — страница координатора: вход, ответы школьников, организации, воронка.
+// FOMO — страница координатора: вход, ответы школьников, организации, воронка, модерация сообществ.
 // Здесь используем библиотеку supabase-js: она нужна для входа (Auth) и загрузки файлов (Storage).
 // Права координатора проверяет база (таблица coordinators + RLS), а не этот код.
 
@@ -113,7 +113,7 @@ async function loadAll() {
 // ---------- Панель с вкладками ----------
 function renderPanel() {
   const tabs = el('div', { class: 'tabs', role: 'tablist' });
-  for (const name of ['answers', 'orgs', 'funnel']) {
+  for (const name of ['answers', 'orgs', 'funnel', 'moderation']) {
     tabs.append(el('button', {
       role: 'tab',
       'aria-selected': tab === name ? 'true' : 'false',
@@ -129,6 +129,7 @@ function renderPanel() {
   if (tab === 'answers') renderAnswers(content);
   if (tab === 'orgs') renderOrgs(content);
   if (tab === 'funnel') renderFunnel(content);
+  if (tab === 'moderation') renderModeration(content);
 }
 
 // ---------- Вкладка «Ответы» ----------
@@ -430,6 +431,73 @@ async function renderFunnel(container) {
 }
 
 // ---------- Запуск ----------
+// ---------- Вкладка «Модерация»: наставники и жалобы ----------
+async function renderModeration(container) {
+  container.replaceChildren(el('p', { class: 'loading' }, t('common.loading')));
+  const [mentors, reports] = await Promise.all([
+    db.from('profiles').select('user_id,nick,mentor_status,mentor_org,mentor_position,updated_at').in('mentor_status', ['pending', 'approved']).order('updated_at', { ascending: false }),
+    db.from('post_reports').select('post_id,reason,created_at,post:posts(id,body,link_url,author_id,community_id,author:profiles(nick,avatar_path))').order('created_at', { ascending: false }).limit(200)
+  ]);
+  if (mentors.error) showError(mentors.error);
+  if (reports.error) showError(reports.error);
+  container.replaceChildren();
+
+  const setStatus = async (profile, status) => {
+    const result = await db.rpc('set_mentor_status', { p_user: profile.user_id, p_status: status });
+    if (result.error) { showError(result.error); return; }
+    toast(t('c.saved'));
+    renderModeration(container);
+  };
+  container.append(el('h2', {}, t('c.mod.mentors')), el('p', { class: 'small muted' }, t('c.mod.mentors_hint')));
+  const mentorList = mentors.data || [];
+  if (mentorList.length === 0) container.append(el('p', { class: 'muted' }, t('c.mod.none')));
+  for (const profile of mentorList) {
+    const pending = profile.mentor_status === 'pending';
+    container.append(el('div', { class: 'card' + (pending ? ' late' : '') },
+      el('div', { class: 'card-head' }, el('h3', {}, profile.nick), el('span', { class: 'badge ' + (pending ? 'badge-wait' : 'badge-ok') }, t('c.mod.' + profile.mentor_status))),
+      el('p', {}, el('strong', {}, profile.mentor_org), ' · ', profile.mentor_position),
+      el('p', { class: 'small muted' }, formatDate(profile.updated_at)),
+      el('div', { class: 'row', style: 'flex-wrap:wrap' },
+        pending ? el('button', { class: 'btn btn-sm', onclick: () => setStatus(profile, 'approved') }, icon('check', null, 'icon-sm'), t('c.mod.approve')) : null,
+        el('button', { class: 'btn btn-quiet btn-sm', onclick: () => setStatus(profile, pending ? 'rejected' : 'none') }, t(pending ? 'c.mod.reject' : 'c.mod.revoke')))));
+  }
+
+  container.append(el('h2', {}, t('c.mod.reports')), el('p', { class: 'small muted' }, t('c.mod.reports_hint')));
+  const grouped = new Map();
+  for (const report of reports.data || []) {
+    if (!report.post) continue;
+    const item = grouped.get(report.post_id) || { post: report.post, reasons: [] };
+    item.reasons.push(report.reason);
+    grouped.set(report.post_id, item);
+  }
+  if (grouped.size === 0) container.append(el('p', { class: 'muted' }, t('c.mod.none')));
+  for (const [postId, item] of grouped) {
+    const author = item.post.author || {};
+    container.append(el('div', { class: 'card late' },
+      el('div', { class: 'card-head' }, el('h3', {}, author.nick || '—'), el('span', { class: 'badge badge-late' }, t('c.mod.complaints', { n: item.reasons.length }))),
+      el('p', { style: 'white-space:pre-wrap' }, item.post.body),
+      item.post.link_url ? el('p', { class: 'small' }, item.post.link_url) : null,
+      el('p', { class: 'small muted' }, item.reasons.map((reason) => t('cm.reason_' + reason)).join(', ')),
+      el('div', { class: 'row', style: 'flex-wrap:wrap' },
+        el('button', { class: 'btn btn-danger btn-sm', onclick: async () => {
+          const result = await db.from('posts').delete().eq('id', postId);
+          if (result.error) { showError(result.error); return; }
+          toast(t('c.mod.deleted')); renderModeration(container);
+        } }, icon('delete', null, 'icon-sm'), t('c.mod.delete_post')),
+        author.avatar_path ? el('button', { class: 'btn btn-quiet btn-sm', onclick: async () => {
+          await db.storage.from('avatars').remove([author.avatar_path]);
+          const result = await db.rpc('clear_avatar', { p_user: item.post.author_id });
+          if (result.error) { showError(result.error); return; }
+          toast(t('c.saved')); renderModeration(container);
+        } }, t('c.mod.clear_avatar')) : null,
+        el('button', { class: 'btn btn-quiet btn-sm', onclick: async () => {
+          const result = await db.from('post_reports').delete().eq('post_id', postId);
+          if (result.error) { showError(result.error); return; }
+          toast(t('c.mod.dismissed')); renderModeration(container);
+        } }, t('c.mod.dismiss')))));
+  }
+}
+
 async function start() {
   applyTheme();
   let lang = 'ru';
