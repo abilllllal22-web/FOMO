@@ -4,9 +4,9 @@
 
 1. Залейте проект на GitHub (репозиторий публичный, секретов в нём нет).
 2. Зайдите на vercel.com → **Add New… → Project**.
-3. Выберите репозиторий `bir-kun` → **Import**.
+3. Выберите репозиторий `FOMO` → **Import**.
 4. Framework Preset: **Other**. Build Command и Output Directory оставьте пустыми.
-5. Нажмите **Deploy**. Через минуту сайт будет доступен. Наш адрес: https://bir-kun.vercel.app
+5. Нажмите **Deploy**. Через минуту сайт будет доступен. Наш адрес: https://fomo-kz.vercel.app (старый https://bir-kun.vercel.app тоже работает)
 6. Дальше каждый `git push` в ветку `main` обновляет сайт автоматически.
 
 ## После деплоя

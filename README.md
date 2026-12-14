@@ -2,9 +2,9 @@
 
 **Команда FOMO · хакатон YOUTHERA 2026 · города: область Ұлытау (Сатпаев, Жезказган, Каражал, 2 района) и Актобе**
 
-- Сайт: https://bir-kun.vercel.app
-- Страница координатора: https://bir-kun.vercel.app/coordinator.html
-- Дизайн-система: https://bir-kun.vercel.app/design.html
+- Сайт: https://fomo-kz.vercel.app
+- Страница координатора: https://fomo-kz.vercel.app/coordinator.html
+- Дизайн-система: https://fomo-kz.vercel.app/design.html
 - Демо-код восстановления (экран «Мои пробы» с готовым отзывом): `DEDE-DEDE-DEDE-DEDE-DEDE-DEDE-DEDE-DEDE`
 
 Школьник открывает ссылку из WhatsApp и проходит лестницу из 4 ступеней:
