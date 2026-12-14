@@ -515,3 +515,4 @@ label.btn { display: inline-flex; }
 .msg-answer { opacity: 0.85; }
 .msg-system { justify-self: center; max-width: 100%; display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--sage-text); background: transparent; text-decoration: none; }
 .msg-form textarea { margin: 0 0 6px; }
+.task-text{white-space:pre-line}

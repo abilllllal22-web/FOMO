@@ -578,7 +578,7 @@ async function renderOrg(id) {
   section.append(el('div', { class: 'card' },
     el('h2', { style: 'margin-top:0' }, t('task.title')),
     el('p', { class: 'small muted row' }, icon('clock', null, 'icon-sm'), t('task.type.' + org.task_type), ' · ', t('task.duration', { min: org.duration_min })),
-    el('p', {}, localized(org, 'task')),
+    el('p', { class: 'task-text' }, localized(org, 'task')),
     el('a', { class: 'btn btn-ghost', href: '#/task/' + org.id }, icon('s-try'), t('next.try'))
   ));
   return section;
@@ -657,7 +657,7 @@ async function renderTask(id) {
     backLink('#/org/' + org.id),
     el('h1', { style: 'margin-top:12px' }, localized(org, 'name')),
     el('p', { class: 'small muted row' }, icon('clock', null, 'icon-sm'), t('task.type.' + org.task_type), ' · ', t('task.duration', { min: org.duration_min })),
-    el('div', { class: 'card' }, el('h2', { style: 'margin-top:0' }, t('task.title')), el('p', {}, localized(org, 'task'))),
+    el('div', { class: 'card' }, el('h2', { style: 'margin-top:0' }, t('task.title')), el('p', { class: 'task-text' }, localized(org, 'task'))),
     el('form', { onsubmit: onSubmit, novalidate: true },
       el('label', { for: 'q' }, t('task.question_label'), el('span', { class: 'hint', style: 'display:block' }, t('task.question_hint'))),
       question,
