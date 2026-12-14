@@ -3,3 +3,4 @@ docs/
 supabase/
 README.md
 package.json
+.env.example
