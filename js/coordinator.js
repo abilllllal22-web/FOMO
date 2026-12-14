@@ -19,7 +19,8 @@ const INTERESTS = ['medicine', 'mining', 'tech', 'energy', 'construction', 'tran
 
 let orgs = [];
 let subs = [];
-let tab = 'answers';
+let messages = [];
+let tab = 'inbox';
 let statusFilter = 'all';
 let period = '7d';
 
@@ -110,17 +111,20 @@ async function loadAll() {
   const subResult = await db.from('submissions').select('*').order('created_at', { ascending: false }).limit(1000);
   if (subResult.error) showError(subResult.error);
   subs = subResult.data || [];
+  const msgResult = await db.from('messages').select('*').order('created_at').limit(5000);
+  if (msgResult.error) showError(msgResult.error);
+  messages = msgResult.data || [];
 }
 
 // ---------- Панель с вкладками ----------
 function renderPanel() {
   const tabs = el('div', { class: 'tabs', role: 'tablist' });
-  for (const name of ['answers', 'calendar', 'orgs', 'funnel', 'moderation', 'settings']) {
+  for (const name of ['inbox', 'answers', 'calendar', 'orgs', 'funnel', 'moderation', 'settings']) {
     tabs.append(el('button', {
       role: 'tab',
       'aria-selected': tab === name ? 'true' : 'false',
       onclick: () => { tab = name; renderPanel(); }
-    }, t('c.tab.' + name)));
+    }, t('c.tab.' + name), name === 'inbox' && inboxCount() ? el('span', { class: 'tab-count' }, String(inboxCount())) : null));
   }
   const content = el('div', { role: 'tabpanel' });
   main().replaceChildren(el('section', {},
@@ -133,6 +137,7 @@ function renderPanel() {
   if (tab === 'funnel') renderFunnel(content);
   if (tab === 'moderation') renderModeration(content);
   if (tab === 'calendar') renderCalendarTab(content);
+  if (tab === 'inbox') renderInboxTab(content);
   if (tab === 'settings') renderSettings(content);
 }
 
@@ -249,6 +254,78 @@ function meetingForm(sub) {
     el('div', { class: 'row', style: 'margin-top:8px' },
       el('button', { type: 'button', class: 'btn btn-sm', onclick: () => save(false) }, icon('check', null, 'icon-sm'), t('c.save')),
       sub.meeting_at ? el('button', { type: 'button', class: 'btn btn-quiet btn-sm', onclick: () => save(true) }, t('c.meeting_cancel')) : null));
+}
+
+// ---------- Вкладка «Входящие»: переписка с учениками по каждой заявке ----------
+// Новое: ответы, на которые ещё никто не отреагировал, и непрочитанные сообщения учеников.
+function threadState(sub) {
+  const own = messages.filter((m) => m.submission_id === sub.id);
+  const unread = own.filter((m) => m.sender === 'student' && !m.read_at).length;
+  const last = own.length ? own[own.length - 1].created_at : sub.created_at;
+  return { own, unread, last, fresh: sub.status === 'sent' };
+}
+
+function inboxCount() {
+  return subs.reduce((sum, sub) => { const state = threadState(sub); return sum + state.unread + (state.fresh ? 1 : 0); }, 0);
+}
+
+function bubble(message) {
+  if (message.kind !== 'text') {
+    return el('p', { class: 'msg msg-system' }, icon(message.kind === 'meeting' ? 'group' : 's-feedback', null, 'icon-sm'), t('c.inbox.sys_' + message.kind), ' · ', formatDate(message.created_at));
+  }
+  return el('div', { class: 'msg msg-' + (message.sender === 'coordinator' ? 'student' : 'coordinator') },
+    el('span', { class: 'msg-who' }, message.sender === 'coordinator' ? t('c.inbox.you') : t('c.inbox.student')),
+    el('p', {}, message.body), el('time', {}, formatDate(message.created_at) + ' ' + timeOf(message.created_at)));
+}
+
+let inboxFilter = 'new';
+function renderInboxTab(container) {
+  const filters = el('div', { class: 'filters' });
+  for (const id of ['new', 'all']) {
+    filters.append(el('button', { type: 'button', class: 'chip-btn', 'aria-pressed': inboxFilter === id ? 'true' : 'false', onclick: () => { inboxFilter = id; renderInboxTab(container); } }, t('c.inbox.f_' + id)));
+  }
+  const list = subs.map((sub) => ({ sub, state: threadState(sub) }))
+    .filter((item) => inboxFilter === 'all' || item.state.unread || item.state.fresh)
+    .sort((a, b) => new Date(b.state.last) - new Date(a.state.last));
+  container.replaceChildren(
+    el('div', { class: 'card-head' }, el('p', { class: 'small muted', style: 'margin:0' }, t('c.inbox.hint')),
+      el('button', { class: 'btn btn-quiet btn-sm', onclick: async () => { await loadAll(); renderPanel(); } }, t('c.inbox.refresh'))),
+    filters);
+  if (list.length === 0) container.append(el('p', { class: 'muted' }, t('c.inbox.empty')));
+  for (const { sub, state } of list) {
+    const thread = el('div', { class: 'msg-list' },
+      el('div', { class: 'msg msg-coordinator msg-answer' }, el('span', { class: 'msg-who' }, t('c.inbox.answer')),
+        sub.question ? el('p', { class: 'small' }, t('c.fwd.question') + ': ' + sub.question) : null,
+        el('p', {}, sub.answer), el('time', {}, formatDate(sub.created_at))),
+      ...state.own.map(bubble));
+    const area = el('textarea', { rows: 2, maxlength: 2000, placeholder: t('c.inbox.write_ph'), 'aria-label': t('c.inbox.write_ph') });
+    const form = el('form', { class: 'msg-form', onsubmit: async (event) => {
+      event.preventDefault();
+      const text = area.value.trim();
+      if (!text) return;
+      const { data, error } = await db.from('messages').insert({ submission_id: sub.id, sender: 'coordinator', body: text }).select().single();
+      if (error) { showError(error); return; }
+      messages.push(data);
+      thread.append(bubble(data));
+      area.value = '';
+      if (sub.status === 'sent') await updateSubmission(sub, { status: 'forwarded' });
+      toast(t('inbox.sent'));
+    } }, area, el('div', { class: 'row', style: 'justify-content:flex-end' }, el('button', { class: 'btn btn-sm', type: 'submit' }, icon('message', null, 'icon-sm'), t('cm.send'))));
+    const card = el('details', { class: 'card thread' + (state.unread ? ' unread' : '') },
+      el('summary', {},
+        el('strong', {}, orgName(sub.org_id) + ' · ' + sub.nick),
+        state.unread ? el('span', { class: 'badge badge-new' }, t('c.inbox.unread', { n: state.unread })) : null,
+        state.fresh ? el('span', { class: 'badge badge-wait' }, t('c.inbox.fresh')) : null,
+        sub.status !== 'feedback_ready' ? el('span', { class: 'small muted', style: 'display:block' }, t('c.deadline', { date: dateOf(deadlineOf(sub)) + ', ' + timeOf(deadlineOf(sub)) })) : null),
+      thread, form);
+    card.addEventListener('toggle', async () => {
+      if (!card.open || !state.unread) return;
+      const now = new Date().toISOString();
+      const { error } = await db.from('messages').update({ read_at: now }).eq('submission_id', sub.id).eq('sender', 'student').is('read_at', null);
+      if (!error) for (const m of state.own) if (m.sender === 'student' && !m.read_at) m.read_at = now;
+    });
+    container.append(card);
+  }
 }
 
 // ---------- Вкладка «Календарь»: до какого числа ответить и какие встречи назначены ----------

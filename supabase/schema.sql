@@ -942,3 +942,96 @@ drop trigger if exists profiles_mentor_notify on public.profiles;
 create trigger profiles_mentor_notify after update of mentor_status on public.profiles
   for each row when (new.mentor_status = 'pending' and old.mentor_status is distinct from 'pending')
   execute function public.notify_coordinator('mentor');
+
+-- =====================================================================
+-- ВЕРСИЯ 6: внутренняя почта «ученик ↔ координатор» (без внешних сервисов)
+-- =====================================================================
+-- Переписка привязана к ответу ученика (submission). Ученик пишет по своему секретному токену,
+-- координатор — из кабинета. Системные сообщения: «назначена встреча», «отзыв готов».
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  submission_id uuid not null references public.submissions (id) on delete cascade,
+  sender text not null check (sender in ('student','coordinator')),
+  kind text not null default 'text' check (kind in ('text','meeting','feedback')),
+  body text not null default '' check (char_length(body) <= 2000),
+  created_at timestamptz not null default now(),
+  read_at timestamptz
+);
+create index if not exists messages_thread on public.messages (submission_id, created_at);
+alter table public.messages enable row level security;
+revoke all on public.messages from anon, authenticated;
+grant select, insert, update on public.messages to authenticated;
+drop policy if exists messages_coord_read on public.messages;
+create policy messages_coord_read on public.messages for select to authenticated using (public.is_coordinator());
+drop policy if exists messages_coord_write on public.messages;
+create policy messages_coord_write on public.messages for insert to authenticated
+  with check (public.is_coordinator() and sender = 'coordinator');
+drop policy if exists messages_coord_mark on public.messages;
+create policy messages_coord_mark on public.messages for update to authenticated
+  using (public.is_coordinator()) with check (public.is_coordinator());
+
+-- Ученик: прочитать свою переписку.
+create or replace function public.my_messages(p_token text)
+returns table (id uuid, submission_id uuid, sender text, kind text, body text, created_at timestamptz, read_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select m.id, m.submission_id, m.sender, m.kind, m.body, m.created_at, m.read_at
+  from messages m join submissions s on s.id = m.submission_id
+  where s.token_hash = public.token_hash(p_token)
+  order by m.created_at;
+$$;
+
+-- Ученик: сколько непрочитанных сообщений от координатора.
+create or replace function public.my_unread(p_token text)
+returns integer language sql stable security definer set search_path = public as $$
+  select count(*)::integer from messages m join submissions s on s.id = m.submission_id
+  where s.token_hash = public.token_hash(p_token) and m.sender = 'coordinator' and m.read_at is null;
+$$;
+
+-- Ученик: отметить сообщения прочитанными.
+create or replace function public.read_my_messages(p_token text)
+returns void language sql security definer set search_path = public as $$
+  update messages set read_at = now()
+  where read_at is null and sender = 'coordinator'
+    and submission_id in (select id from submissions where token_hash = public.token_hash(p_token));
+$$;
+
+-- Ученик: написать координатору по своей пробе. Без личных данных, не больше 30 сообщений в сутки.
+create or replace function public.send_message(p_token text, p_submission_id uuid, p_body text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_hash text := public.token_hash(p_token);
+begin
+  if char_length(trim(coalesce(p_body, ''))) not between 1 and 2000 then raise exception 'invalid'; end if;
+  if public.has_personal_data(p_body) then raise exception 'personal_data'; end if;
+  if not exists (select 1 from submissions where id = p_submission_id and token_hash = v_hash) then
+    raise exception 'not_found';
+  end if;
+  if (select count(*) from messages m join submissions s on s.id = m.submission_id
+      where s.token_hash = v_hash and m.sender = 'student' and m.created_at > now() - interval '1 day') >= 30 then
+    raise exception 'too_many';
+  end if;
+  insert into messages (submission_id, sender, body) values (p_submission_id, 'student', trim(p_body)) returning id into v_id;
+  update submissions set updated_at = now() where id = p_submission_id;   -- активная переписка не удаляется через 30 дней
+  return v_id;
+end $$;
+
+revoke execute on function public.my_messages(text), public.my_unread(text), public.read_my_messages(text),
+  public.send_message(text, uuid, text) from public;
+grant execute on function public.my_messages(text), public.my_unread(text), public.read_my_messages(text),
+  public.send_message(text, uuid, text) to anon, authenticated;
+
+-- Системные сообщения ученику: встреча назначена / отзыв готов.
+create or replace function public.submissions_system_messages()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.meeting_at is not null and new.meeting_at is distinct from old.meeting_at then
+    insert into messages (submission_id, sender, kind) values (new.id, 'coordinator', 'meeting');
+  end if;
+  if new.status = 'feedback_ready' and old.status is distinct from 'feedback_ready' then
+    insert into messages (submission_id, sender, kind) values (new.id, 'coordinator', 'feedback');
+  end if;
+  return new;
+end $$;
+revoke execute on function public.submissions_system_messages() from public, anon, authenticated;
+drop trigger if exists submissions_system_messages on public.submissions;
+create trigger submissions_system_messages after update on public.submissions
+  for each row execute function public.submissions_system_messages();

@@ -44,7 +44,7 @@ async function request(path, options) {
   if (!response.ok) {
     let body = {};
     try { body = await response.json(); } catch (error) { body = {}; }
-    const known = ['personal_data', 'too_many', 'not_found', 'bad_token', 'bad_nick'];
+    const known = ['personal_data', 'too_many', 'not_found', 'bad_token', 'bad_nick', 'invalid'];
     throw apiError(known.includes(body.message) ? body.message : 'server');
   }
   if (response.status === 204) return null;
@@ -161,4 +161,21 @@ export function audioUrl(path, bucket) {
   if (!path) return null;
   if (path.startsWith('/')) return path;
   return CONFIG.supabaseUrl + '/storage/v1/object/public/' + bucket + '/' + encodeURIComponent(path);
+}
+
+// ---------- Внутренняя почта «ученик ↔ координатор» (по секретному токену) ----------
+export function myMessages(token) {
+  return rpc('my_messages', { p_token: token });
+}
+
+export function myUnread(token) {
+  return rpc('my_unread', { p_token: token });
+}
+
+export function readMyMessages(token) {
+  return rpc('read_my_messages', { p_token: token });
+}
+
+export function sendMessage(token, submissionId, body) {
+  return rpc('send_message', { p_token: token, p_submission_id: submissionId, p_body: body });
 }

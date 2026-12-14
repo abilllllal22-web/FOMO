@@ -730,6 +730,7 @@ function submissionCard(sub) {
 
     if (sub.status !== 'feedback_ready') {
       parts.push(el('p', { class: 'small muted row' }, icon('clock', null, 'icon-sm'), t('my.waiting_note')));
+      parts.push(el('a', { class: 'btn btn-quiet btn-sm', href: '#/inbox?s=' + sub.id }, icon('mail', null, 'icon-sm'), t('inbox.write')));
       box.replaceChildren(...parts);
       return;
     }
@@ -772,6 +773,7 @@ function submissionCard(sub) {
 
     if (sub.visited) parts.push(notice('ok', t('my.visited')));
     else parts.push(visitBlock());
+    parts.push(el('a', { class: 'btn btn-quiet btn-sm', href: '#/inbox?s=' + sub.id }, icon('mail', null, 'icon-sm'), t('inbox.write')));
     box.replaceChildren(...parts);
   }
 
@@ -864,6 +866,88 @@ function meetingNotice(sub) {
     icsButton(event));
 }
 
+// ---------- Экран: сообщения (внутренняя почта с координатором) ----------
+let unreadTimer = null;
+
+// Счётчик непрочитанных на значке в шапке. Спрашиваем сервер, только если ученик уже что-то сдавал.
+async function refreshUnread() {
+  const badge = document.getElementById('unread');
+  if (!badge) return;
+  let count = 0;
+  if (getItem('bk_has_subs', false)) {
+    try { count = await api.myUnread(ensureIdentity().token); } catch (error) { count = 0; }
+  }
+  badge.hidden = !count;
+  badge.textContent = count > 9 ? '9+' : String(count);
+}
+
+function messageBubble(message) {
+  if (message.kind !== 'text') {
+    const href = message.kind === 'meeting' ? '#/calendar' : '#/my';
+    return el('a', { class: 'msg msg-system', href },
+      icon(message.kind === 'meeting' ? 'group' : 's-feedback', null, 'icon-sm'),
+      el('span', {}, t('inbox.sys_' + message.kind)), el('time', {}, formatDate(message.created_at)));
+  }
+  return el('div', { class: 'msg msg-' + message.sender },
+    el('span', { class: 'msg-who' }, message.sender === 'student' ? t('inbox.me') : t('inbox.coordinator')),
+    el('p', {}, message.body),
+    el('time', {}, formatDate(message.created_at) + ' ' + timeOf(message.created_at)));
+}
+
+async function renderInbox(param, params) {
+  const { token } = ensureIdentity();
+  await ensureMy(true);
+  let messages = [];
+  if (mySubs.length) {
+    try { messages = await api.myMessages(token); } catch (error) { messages = []; }
+    api.readMyMessages(token).then(refreshUnread).catch(() => {});
+  }
+  const section = el('section', {},
+    el('h1', { class: 'row' }, icon('mail'), t('inbox.title')),
+    el('p', { class: 'muted' }, t('inbox.subtitle')));
+  if (mySubs.length === 0) {
+    section.append(el('div', { class: 'card' }, el('p', {}, t('inbox.empty')), el('a', { class: 'btn', href: '#/search' }, icon('search'), t('my.go_list'))));
+    return section;
+  }
+  const focus = params.get('s');
+  // Сначала переписки с новыми сообщениями.
+  const lastAt = (sub) => Math.max(new Date(sub.created_at).getTime(), ...messages.filter((m) => m.submission_id === sub.id).map((m) => new Date(m.created_at).getTime()));
+  const threads = mySubs.slice().sort((a, b) => lastAt(b) - lastAt(a));
+  for (const sub of threads) {
+    const own = messages.filter((m) => m.submission_id === sub.id);
+    const unread = own.filter((m) => m.sender === 'coordinator' && !m.read_at).length;
+    const list = el('div', { class: 'msg-list' },
+      el('div', { class: 'msg msg-student msg-answer' }, el('span', { class: 'msg-who' }, t('inbox.my_answer')), el('p', {}, sub.answer.length > 240 ? sub.answer.slice(0, 240) + '…' : sub.answer), el('time', {}, formatDate(sub.created_at))),
+      ...own.map(messageBubble));
+    const area = el('textarea', { rows: 2, maxlength: 2000, placeholder: t('inbox.write_ph'), 'aria-label': t('inbox.write_ph') });
+    const message = el('div', { 'aria-live': 'assertive' });
+    const send = el('button', { type: 'submit', class: 'btn btn-sm' }, icon('message', null, 'icon-sm'), t('cm.send'));
+    const form = el('form', { class: 'msg-form', novalidate: true, onsubmit: async (event) => {
+      event.preventDefault();
+      message.replaceChildren();
+      const text = area.value.trim();
+      if (!text) return;
+      if (findPersonalData(text).length) { message.append(notice('error', t('inbox.no_contacts'))); return; }
+      send.disabled = true;
+      try {
+        await api.sendMessage(token, sub.id, text);
+        list.append(messageBubble({ kind: 'text', sender: 'student', body: text, created_at: new Date().toISOString() }));
+        area.value = '';
+        toast(t('inbox.sent'));
+      } catch (error) {
+        message.append(notice('error', t('error.' + error.code)));
+      }
+      send.disabled = false;
+    } }, message, area, el('div', { class: 'row', style: 'justify-content:flex-end' }, send));
+    section.append(el('details', { class: 'card thread', id: 'thread-' + sub.id, open: focus ? focus === sub.id : unread > 0 || threads[0] === sub },
+      el('summary', {},
+        el('strong', {}, subName(sub)),
+        unread ? el('span', { class: 'badge badge-new' }, t('inbox.new', { n: unread })) : el('span', { class: 'small muted' }, t('inbox.count', { n: own.length }))),
+      list, form));
+  }
+  return section;
+}
+
 // ---------- Экран: команда ----------
 function renderTeam() {
   const list = el('ul', { class: 'team' });
@@ -918,6 +1002,7 @@ const SCREENS = {
   mentor: renderMentor,
   'new-community': renderNewCommunity,
   calendar: renderCalendar,
+  inbox: renderInbox,
   login: renderLogin,
   signup: renderSignup,
   forgot: renderForgot,
@@ -928,7 +1013,7 @@ const SCREENS = {
 
 // Какая вкладка нижней панели подсвечена для каждого экрана.
 const TAB_OF = { home: 'home', search: 'search', list: 'search', interest: 'search', org: 'search', task: 'search', saved: 'profile', my: 'my',
-  calendar: 'my', community: 'community', c: 'community', mentor: 'community', 'new-community': 'community',
+  calendar: 'my', inbox: 'my', community: 'community', c: 'community', mentor: 'community', 'new-community': 'community',
   settings: 'profile', setup: 'profile', u: 'profile', profile: 'profile', login: 'profile', signup: 'profile', forgot: 'profile', newpass: 'profile', team: 'profile', privacy: 'profile', city: 'home' };
 
 // Куда вести, если адрес пустой: на первый незаполненный шаг знакомства.
@@ -962,6 +1047,7 @@ async function route() {
   }
   window.scrollTo(0, 0);
   main.focus({ preventScroll: true });
+  if (['home', 'my'].includes(name)) refreshUnread();
 }
 
 // ---------- Шапка ----------
@@ -1038,6 +1124,9 @@ async function start() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   logOpened();
   await route();
+  refreshUnread();
+  clearInterval(unreadTimer);
+  unreadTimer = setInterval(() => { if (!document.hidden) refreshUnread(); }, 60000);
   onOnline();
 }
 

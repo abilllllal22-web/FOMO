@@ -498,3 +498,20 @@ label.btn { display: inline-flex; }
 .meeting-card { border: 2px solid var(--sage); }
 .meeting-form { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
 .meeting-form summary { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-weight: 600; min-height: 40px; color: var(--sage-text); }
+
+/* ===== Версия 6: внутренняя почта ===== */
+.inbox-link { position: relative; }
+.unread { position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--copper); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.tab-count { display: inline-block; margin-left: 6px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--copper); color: #fff; font-size: 12px; line-height: 20px; }
+.thread summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; min-height: 44px; }
+.thread.unread { border-color: var(--copper); }
+.msg-list { display: grid; gap: 8px; margin: 12px 0; }
+.msg { max-width: 85%; padding: 8px 12px; border-radius: 14px; }
+.msg p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg time, .msg-who { font-size: 12px; color: var(--muted); }
+.msg-who { display: block; font-weight: 600; }
+.msg-student { justify-self: end; background: var(--accent-soft); border: 1px solid var(--copper); border-bottom-right-radius: 4px; }
+.msg-coordinator { justify-self: start; background: var(--soft); border-bottom-left-radius: 4px; }
+.msg-answer { opacity: 0.85; }
+.msg-system { justify-self: center; max-width: 100%; display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--sage-text); background: transparent; text-decoration: none; }
+.msg-form textarea { margin: 0 0 6px; }
